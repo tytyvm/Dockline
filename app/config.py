@@ -31,6 +31,13 @@ ALLOWED_ORIGINS = [
     ).split(",") if o.strip()
 ]
 
+# --- Email channel (SMTP). Leave blank to disable email; the app still runs. ---
+SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASS = os.getenv("SMTP_PASS", "")
+EMAIL_FROM = os.getenv("EMAIL_FROM", "")  # e.g. "MM Freediving <hello@mmfreediving.com>"
+
 # How many seconds the owner's forwarded phone rings before voicemail kicks in
 # (only relevant if you use Option A / <Dial> forwarding — see README)
 RING_TIMEOUT_SECONDS = 20

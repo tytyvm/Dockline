@@ -8,7 +8,28 @@ from app import config, database, prompts
 
 logger = logging.getLogger(__name__)
 
-_client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+# The Anthropic client is created lazily and guarded so a missing/invalid
+# API key can never crash the app at import time. If it can't be built, the
+# brain degrades to None (callers fall back to a safe "owner will follow up").
+_client = None
+
+
+def _get_client():
+    global _client
+    if _client is not None:
+        return _client
+    if not config.ANTHROPIC_API_KEY:
+        return None
+    try:
+        _client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
+    except Exception:
+        logger.exception("Could not initialize Anthropic client")
+        return None
+    return _client
+
+
+def is_configured() -> bool:
+    return bool(config.ANTHROPIC_API_KEY)
 
 
 def _load_knowledge() -> str:
@@ -25,6 +46,11 @@ def generate_reply(sender_id: str, channel: str = "sms") -> str | None:
 
     Returns None if generation fails (caller decides the fallback behavior).
     """
+    client = _get_client()
+    if client is None:
+        logger.error("AI brain unavailable (no Anthropic client); returning None")
+        return None
+
     convo = database.get_or_create_conversation(sender_id, channel=channel)
     history = database.get_messages(sender_id, channel=channel)
 
@@ -58,7 +84,7 @@ def generate_reply(sender_id: str, channel: str = "sms") -> str | None:
     )
 
     try:
-        response = _client.messages.create(
+        response = client.messages.create(
             model=config.CLAUDE_MODEL,
             max_tokens=300,
             system=system_prompt,

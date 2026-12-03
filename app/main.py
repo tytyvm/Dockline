@@ -24,7 +24,7 @@ from twilio.request_validator import RequestValidator
 from twilio.twiml.voice_response import VoiceResponse
 from twilio.twiml.messaging_response import MessagingResponse
 
-from app import ai, config, database, sms
+from app import ai, config, database, sms, email_channel
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -133,11 +133,10 @@ def send_reply(channel: str, recipient: str, text: str, record: bool = True) -> 
             database.add_message(recipient, "assistant", text, channel="chat")
         return True
     if channel == "email":
-        # TODO: wire app/email.py -> send_email(recipient, text)
+        ok = email_channel.send_email(recipient, text)
         if record:
             database.add_message(recipient, "assistant", text, channel="email")
-        logger.warning("Email channel not wired yet; reply not delivered to %s", recipient)
-        return False
+        return ok
     if channel == "fb":
         # TODO: wire app/messenger.py -> send_messenger(recipient, text)
         if record:
@@ -154,15 +153,56 @@ def send_reply(channel: str, recipient: str, text: str, record: bool = True) -> 
 
 @app.post("/chat")
 async def inbound_chat(request: Request) -> dict:
-    data = await request.json()
-    session_id = (data.get("session_id") or "").strip()
-    body = (data.get("message") or "").strip()
-    if not session_id or not body:
-        return {"reply": ""}
-    reply = handle_inbound("chat", session_id, body)
-    if not reply:
-        reply = f"Thanks for reaching out to {config.BUSINESS_NAME}! We'll follow up with you shortly."
-    return {"reply": reply}
+    fallback = f"Thanks for reaching out to {config.BUSINESS_NAME}! We'll follow up with you shortly."
+    try:
+        data = await request.json()
+        session_id = (data.get("session_id") or "").strip()
+        body = (data.get("message") or "").strip()
+        if not session_id or not body:
+            return {"reply": ""}
+        reply = handle_inbound("chat", session_id, body)
+        return {"reply": reply or fallback}
+    except Exception:
+        # A failure in one channel must never 500 the widget — degrade gracefully.
+        logger.exception("Chat handler error")
+        return {"reply": fallback}
+
+
+# ===========================================================================
+# CHANNEL: Email  (inbound-parse webhook -> AI -> reply by email)
+# ===========================================================================
+
+@app.post("/email")
+async def inbound_email(request: Request, background: BackgroundTasks) -> dict:
+    """Accepts the webhook an inbound-email provider (SendGrid Inbound Parse,
+    Mailgun, Postmark) POSTs when a customer emails your address. Parses the
+    sender + body defensively across provider formats, then runs the shared
+    pipeline and replies by email in the background."""
+    import re
+    try:
+        ctype = request.headers.get("content-type", "")
+        if "application/json" in ctype:
+            data = dict(await request.json())
+        else:
+            data = dict((await request.form()).items())
+
+        raw_from = str(data.get("from") or data.get("sender") or data.get("From") or "")
+        body = str(
+            data.get("text") or data.get("body-plain") or data.get("TextBody")
+            or data.get("stripped-text") or data.get("plain") or ""
+        ).strip()
+
+        m = re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", raw_from)
+        sender_email = m.group(0).lower() if m else ""
+        if not sender_email or not body:
+            logger.warning("Inbound email missing sender or body; ignoring.")
+            return {"status": "ignored"}
+
+        handle_inbound("email", sender_email, body, background=background)
+        return {"status": "ok"}
+    except Exception:
+        logger.exception("Email handler error")
+        return {"status": "error"}
 
 
 # ===========================================================================
@@ -302,4 +342,15 @@ def handle_owner_command(body: str) -> None:
 
 @app.get("/")
 def health() -> dict:
-    return {"status": "ok", "business": config.BUSINESS_NAME, "config_problems": config.validate()}
+    """Always returns 200 so the app is never 'down' as a whole. Each channel
+    reports its own status — one being unconfigured never affects the others."""
+    return {
+        "status": "ok",
+        "business": config.BUSINESS_NAME,
+        "channels": {
+            "chat": "on",  # always available; depends only on the AI brain
+            "sms_voice": "on" if sms.is_configured() else "off (Twilio not configured)",
+            "email": "on" if email_channel.is_configured() else "off (SMTP not configured)",
+            "ai_brain": "on" if ai.is_configured() else "off (ANTHROPIC_API_KEY not set)",
+        },
+    }
