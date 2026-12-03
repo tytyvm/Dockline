@@ -1,0 +1,53 @@
+"""Central configuration. Everything comes from environment variables (.env file)."""
+
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
+
+TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "")
+TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
+TWILIO_PHONE_NUMBER = os.getenv("TWILIO_PHONE_NUMBER", "")
+
+OWNER_PHONE_NUMBER = os.getenv("OWNER_PHONE_NUMBER", "")
+
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
+BUSINESS_NAME = os.getenv("BUSINESS_NAME", "MM Freediving")
+KNOWLEDGE_FILE = os.getenv("KNOWLEDGE_FILE", "app/knowledge/mm_freediving.md")
+DATABASE_PATH = os.getenv("DATABASE_PATH", "data/app.db")
+
+# Claude model used for the conversation brain. Override with the CLAUDE_MODEL
+# env var without touching code (e.g. bump to a newer Sonnet when you want).
+CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-sonnet-4-5")
+
+# Which website origins may call the /chat endpoint (comma-separated env var).
+# Lock this to your real site in production; localhost is included for testing.
+ALLOWED_ORIGINS = [
+    o.strip() for o in os.getenv(
+        "ALLOWED_ORIGINS",
+        "https://mmfreediving.com,https://www.mmfreediving.com,http://localhost:8000",
+    ).split(",") if o.strip()
+]
+
+# How many seconds the owner's forwarded phone rings before voicemail kicks in
+# (only relevant if you use Option A / <Dial> forwarding — see README)
+RING_TIMEOUT_SECONDS = 20
+
+# Max length of a voicemail recording in seconds
+MAX_VOICEMAIL_SECONDS = 120
+
+
+def validate() -> list[str]:
+    """Return a list of human-readable problems with the current config."""
+    problems = []
+    if not ANTHROPIC_API_KEY:
+        problems.append("ANTHROPIC_API_KEY is not set")
+    if not TWILIO_ACCOUNT_SID or not TWILIO_AUTH_TOKEN:
+        problems.append("Twilio credentials (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN) are not set")
+    if not TWILIO_PHONE_NUMBER:
+        problems.append("TWILIO_PHONE_NUMBER is not set")
+    if not OWNER_PHONE_NUMBER:
+        problems.append("OWNER_PHONE_NUMBER is not set")
+    return problems

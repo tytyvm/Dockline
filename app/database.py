@@ -1,0 +1,182 @@
+"""SQLite storage for conversations and messages.
+
+Now multi-channel: a conversation is identified by (channel, sender_id):
+  - sms   : sender_id is the phone number (+1...)
+  - chat  : sender_id is a per-browser session id
+  - email : sender_id is the email address
+  - fb    : sender_id is the Messenger page-scoped user id
+
+Every function keeps channel='sms' as the default, so the existing SMS/voice
+code keeps working unchanged while new channels pass channel= explicitly.
+"""
+
+import os
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+
+from app import config
+
+
+def _ensure_dir() -> None:
+    db_dir = os.path.dirname(config.DATABASE_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
+
+
+@contextmanager
+def get_db():
+    _ensure_dir()
+    conn = sqlite3.connect(config.DATABASE_PATH)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+_NEW_CONVERSATIONS_SCHEMA = """
+    CREATE TABLE IF NOT EXISTS conversations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        channel TEXT NOT NULL DEFAULT 'sms',
+        sender_id TEXT NOT NULL,
+        display_name TEXT,
+        ai_paused INTEGER NOT NULL DEFAULT 0,
+        opted_out INTEGER NOT NULL DEFAULT 0,
+        voicemail_text TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(channel, sender_id)
+    );
+"""
+
+
+def init_db() -> None:
+    with get_db() as db:
+        db.executescript(
+            _NEW_CONVERSATIONS_SCHEMA
+            + """
+            CREATE TABLE IF NOT EXISTS messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id INTEGER NOT NULL REFERENCES conversations(id),
+                role TEXT NOT NULL,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_messages_conversation
+                ON messages(conversation_id, id);
+            """
+        )
+    _migrate_legacy_schema()
+
+
+def _migrate_legacy_schema() -> None:
+    """Upgrade an older DB that still has a `customer_phone` column to the new
+    (channel, sender_id) layout. Safe to run repeatedly and a no-op on fresh DBs."""
+    with get_db() as db:
+        cols = [r["name"] for r in db.execute("PRAGMA table_info(conversations)").fetchall()]
+        if "customer_phone" not in cols:
+            return  # already on the new schema (or brand new)
+
+        legacy = db.execute("SELECT * FROM conversations").fetchall()
+        db.executescript(
+            "ALTER TABLE conversations RENAME TO conversations_old;"
+            + _NEW_CONVERSATIONS_SCHEMA
+        )
+        for r in legacy:
+            db.execute(
+                "INSERT INTO conversations "
+                "(id, channel, sender_id, ai_paused, opted_out, voicemail_text, created_at, updated_at) "
+                "VALUES (?, 'sms', ?, ?, ?, ?, ?, ?)",
+                (
+                    r["id"], r["customer_phone"], r["ai_paused"], r["opted_out"],
+                    r["voicemail_text"], r["created_at"], r["updated_at"],
+                ),
+            )
+        db.execute("DROP TABLE conversations_old")
+
+
+def get_or_create_conversation(sender_id: str, channel: str = "sms",
+                               display_name: str | None = None) -> sqlite3.Row:
+    with get_db() as db:
+        row = db.execute(
+            "SELECT * FROM conversations WHERE channel = ? AND sender_id = ?",
+            (channel, sender_id),
+        ).fetchone()
+        if row:
+            if display_name and not row["display_name"]:
+                db.execute(
+                    "UPDATE conversations SET display_name = ? WHERE id = ?",
+                    (display_name, row["id"]),
+                )
+            return row
+        db.execute(
+            "INSERT INTO conversations (channel, sender_id, display_name, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (channel, sender_id, display_name, _now(), _now()),
+        )
+        return db.execute(
+            "SELECT * FROM conversations WHERE channel = ? AND sender_id = ?",
+            (channel, sender_id),
+        ).fetchone()
+
+
+def add_message(sender_id: str, role: str, body: str, channel: str = "sms") -> None:
+    convo = get_or_create_conversation(sender_id, channel=channel)
+    with get_db() as db:
+        db.execute(
+            "INSERT INTO messages (conversation_id, role, body, created_at) VALUES (?, ?, ?, ?)",
+            (convo["id"], role, body, _now()),
+        )
+        db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (_now(), convo["id"]))
+
+
+def get_messages(sender_id: str, limit: int = 40, channel: str = "sms") -> list[sqlite3.Row]:
+    convo = get_or_create_conversation(sender_id, channel=channel)
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT * FROM messages WHERE conversation_id = ? ORDER BY id DESC LIMIT ?",
+            (convo["id"], limit),
+        ).fetchall()
+    return list(reversed(rows))
+
+
+def set_voicemail(sender_id: str, transcript: str, channel: str = "sms") -> None:
+    convo = get_or_create_conversation(sender_id, channel=channel)
+    with get_db() as db:
+        db.execute(
+            "UPDATE conversations SET voicemail_text = ?, updated_at = ? WHERE id = ?",
+            (transcript, _now(), convo["id"]),
+        )
+
+
+def set_paused(sender_id: str, paused: bool, channel: str = "sms") -> None:
+    convo = get_or_create_conversation(sender_id, channel=channel)
+    with get_db() as db:
+        db.execute(
+            "UPDATE conversations SET ai_paused = ?, updated_at = ? WHERE id = ?",
+            (1 if paused else 0, _now(), convo["id"]),
+        )
+
+
+def set_opted_out(sender_id: str, opted_out: bool, channel: str = "sms") -> None:
+    convo = get_or_create_conversation(sender_id, channel=channel)
+    with get_db() as db:
+        db.execute(
+            "UPDATE conversations SET opted_out = ?, updated_at = ? WHERE id = ?",
+            (1 if opted_out else 0, _now(), convo["id"]),
+        )
+
+
+def recent_conversations(limit: int = 100) -> list[sqlite3.Row]:
+    """Most recently active conversations across all channels (for the dashboard)."""
+    with get_db() as db:
+        return db.execute(
+            "SELECT * FROM conversations ORDER BY updated_at DESC LIMIT ?", (limit,)
+        ).fetchall()
