@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dockline — Dashboard</title>
+<style>
+  :root{
+    --ink:#07171E; --ink-2:#0d2733; --panel:#ffffff; --bg:#eef2f4;
+    --line:#dce3e7; --muted:#64757d; --text:#17242b;
+    --glass:#16a57c; --glass-soft:#e6f6f0; --accent:#0b6ea8;
+    --sms:#16a57c; --chat:#0b6ea8; --email:#8a5cf6; --fb:#1877f2;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
+  .top{background:var(--ink);color:#fff;height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 20px}
+  .brand{font-weight:700;font-size:17px;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
+  .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--glass)}
+  .top .biz{font-size:13px;color:#9fb4bd}
+  .stats{display:flex;gap:10px;padding:14px 20px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:96px}
+  .stat .n{font-size:22px;font-weight:700;line-height:1}
+  .stat .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
+  .wrap{display:flex;height:calc(100vh - 56px - 61px)}
+  .list{width:380px;max-width:42%;border-right:1px solid var(--line);overflow-y:auto;background:var(--panel)}
+  .row{padding:13px 16px;border-bottom:1px solid var(--line);cursor:pointer;transition:background .12s}
+  .row:hover{background:#f5f8f9}
+  .row.active{background:var(--glass-soft)}
+  .row .r1{display:flex;align-items:center;gap:8px;justify-content:space-between}
+  .who{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .time{font-size:11px;color:var(--muted);flex:none}
+  .snip{font-size:13px;color:var(--muted);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .badge{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 7px;border-radius:5px;color:#fff;flex:none}
+  .b-sms{background:var(--sms)} .b-chat{background:var(--chat)} .b-email{background:var(--email)} .b-fb{background:var(--fb)}
+  .flag{font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;flex:none}
+  .flag.paused{background:#fff4e5;color:#b25e00} .flag.opted{background:#fde8e8;color:#b42318}
+  .thread{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+  .thead{padding:14px 20px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
+  .thead .who{font-size:16px}
+  .msgs{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:10px}
+  .msg{max-width:72%;padding:10px 13px;border-radius:14px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}
+  .m-customer{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px}
+  .m-assistant{align-self:flex-end;background:var(--glass);color:#042b21;border-bottom-right-radius:4px}
+  .m-owner{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
+  .m-system{align-self:center;background:#e9eef1;color:var(--muted);font-size:12px;border-radius:20px;padding:5px 12px}
+  .mrole{font-size:10px;text-transform:uppercase;letter-spacing:.05em;opacity:.6;margin-bottom:3px}
+  .mtime{font-size:10px;opacity:.5;margin-top:4px}
+  .empty{margin:auto;color:var(--muted);text-align:center;padding:40px}
+  .empty h3{font-weight:600;margin-bottom:6px;color:var(--text)}
+  .refresh{background:rgba(255,255,255,.12);border:none;color:#fff;font-size:12px;padding:6px 12px;border-radius:7px;cursor:pointer}
+  .refresh:hover{background:rgba(255,255,255,.2)}
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="brand"><span class="dot"></span> Dockline</div>
+    <div style="display:flex;align-items:center;gap:14px">
+      <span class="biz" id="biz"></span>
+      <button class="refresh" onclick="load()">↻ Refresh</button>
+    </div>
+  </div>
+  <div class="stats" id="stats"></div>
+  <div class="wrap">
+    <div class="list" id="list"></div>
+    <div class="thread">
+      <div class="thead" id="thead" style="display:none"></div>
+      <div class="msgs" id="msgs"><div class="empty"><h3>Select a conversation</h3><p>Pick a thread on the left to read it.</p></div></div>
+    </div>
+  </div>
+
+<script>
+const CH = {sms:'b-sms', chat:'b-chat', email:'b-email', fb:'b-fb'};
+let threads = [], activeId = null;
+
+function fmtTime(iso){
+  if(!iso) return '';
+  const d = new Date(iso), now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  return sameDay ? d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})
+                 : d.toLocaleDateString([], {month:'short', day:'numeric'});
+}
+function esc(s){return (s||'').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+async function load(){
+  const r = await fetch('/api/threads');
+  if(!r.ok){ document.getElementById('list').innerHTML = '<div class="empty">Could not load (auth?)</div>'; return; }
+  const data = await r.json();
+  renderStats(data.stats);
+  threads = data.threads;
+  renderList();
+}
+function renderStats(s){
+  const parts = [`<div class="stat"><div class="n">${s.total}</div><div class="l">Conversations</div></div>`,
+                 `<div class="stat"><div class="n">${s.new_today}</div><div class="l">New today</div></div>`];
+  for(const [ch,n] of Object.entries(s.by_channel||{})){
+    parts.push(`<div class="stat"><div class="n">${n}</div><div class="l">${ch}</div></div>`);
+  }
+  document.getElementById('stats').innerHTML = parts.join('');
+}
+function renderList(){
+  const el = document.getElementById('list');
+  if(!threads.length){ el.innerHTML = '<div class="empty"><h3>No conversations yet</h3><p>They’ll appear here as people reach out.</p></div>'; return; }
+  el.innerHTML = threads.map(t => {
+    const name = esc(t.display_name || t.sender_id);
+    const snip = (t.last_role==='assistant'?'You: ':t.last_role==='owner'?'You: ':'') + esc(t.last_body||'');
+    const flags = (t.ai_paused?'<span class="flag paused">paused</span>':'') + (t.opted_out?'<span class="flag opted">opted out</span>':'');
+    return `<div class="row ${t.id===activeId?'active':''}" onclick="openThread(${t.id})">
+      <div class="r1"><span class="who">${name}</span><span class="time">${fmtTime(t.updated_at)}</span></div>
+      <div class="r1" style="margin-top:5px"><span class="badge ${CH[t.channel]||'b-chat'}">${t.channel}</span>${flags}
+        <span class="snip" style="flex:1">${snip}</span></div>
+    </div>`;
+  }).join('');
+}
+async function openThread(id){
+  activeId = id; renderList();
+  const t = threads.find(x=>x.id===id);
+  const thead = document.getElementById('thead');
+  thead.style.display = 'flex';
+  thead.innerHTML = `<span class="badge ${CH[t.channel]||'b-chat'}">${t.channel}</span>
+    <span class="who">${esc(t.display_name||t.sender_id)}</span>
+    <span class="time" style="margin-left:auto">${t.msg_count} messages</span>`;
+  const r = await fetch('/api/threads/'+id);
+  const data = await r.json();
+  const m = document.getElementById('msgs');
+  if(!data.messages.length){ m.innerHTML='<div class="empty">No messages.</div>'; return; }
+  m.innerHTML = data.messages.map(msg => {
+    if(msg.role==='system') return `<div class="msg m-system">${esc(msg.body)}</div>`;
+    return `<div class="msg m-${msg.role}"><div class="mrole">${msg.role}</div>${esc(msg.body)}<div class="mtime">${fmtTime(msg.created_at)}</div></div>`;
+  }).join('');
+  m.scrollTop = m.scrollHeight;
+}
+fetch('/').then(r=>r.json()).then(d=>{document.getElementById('biz').textContent = d.business||'';});
+load();
+setInterval(load, 30000); // light auto-refresh
+</script>
+</body>
+</html>

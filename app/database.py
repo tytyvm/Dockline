@@ -180,3 +180,52 @@ def recent_conversations(limit: int = 100) -> list[sqlite3.Row]:
         return db.execute(
             "SELECT * FROM conversations ORDER BY updated_at DESC LIMIT ?", (limit,)
         ).fetchall()
+
+
+def list_threads(limit: int = 200) -> list[dict]:
+    """Dashboard feed: every conversation with its last message + message count,
+    newest activity first. One row per (channel, sender_id)."""
+    with get_db() as db:
+        rows = db.execute(
+            """
+            SELECT c.id, c.channel, c.sender_id, c.display_name,
+                   c.ai_paused, c.opted_out, c.updated_at,
+                   (SELECT body FROM messages m WHERE m.conversation_id = c.id
+                      ORDER BY m.id DESC LIMIT 1) AS last_body,
+                   (SELECT role FROM messages m WHERE m.conversation_id = c.id
+                      ORDER BY m.id DESC LIMIT 1) AS last_role,
+                   (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS msg_count
+            FROM conversations c
+            ORDER BY c.updated_at DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def thread_messages(conversation_id: int) -> list[dict]:
+    """All messages in one conversation, oldest first, for the thread view."""
+    with get_db() as db:
+        rows = db.execute(
+            "SELECT role, body, created_at FROM messages WHERE conversation_id = ? ORDER BY id",
+            (conversation_id,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def dashboard_stats() -> dict:
+    """Headline counts for the dashboard."""
+    with get_db() as db:
+        total = db.execute("SELECT COUNT(*) AS n FROM conversations").fetchone()["n"]
+        by_channel = {
+            r["channel"]: r["n"]
+            for r in db.execute(
+                "SELECT channel, COUNT(*) AS n FROM conversations GROUP BY channel"
+            ).fetchall()
+        }
+        today = db.execute(
+            "SELECT COUNT(*) AS n FROM conversations WHERE substr(created_at,1,10) = substr(?,1,10)",
+            (_now(),),
+        ).fetchone()["n"]
+    return {"total": total, "by_channel": by_channel, "new_today": today}

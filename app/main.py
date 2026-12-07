@@ -17,9 +17,13 @@ OWNER COMMANDS (texted from OWNER_PHONE_NUMBER to the Twilio number):
 """
 
 import logging
+import secrets
+from pathlib import Path
 
-from fastapi import BackgroundTasks, FastAPI, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from twilio.request_validator import RequestValidator
 from twilio.twiml.voice_response import VoiceResponse
 from twilio.twiml.messaging_response import MessagingResponse
@@ -334,6 +338,45 @@ def handle_owner_command(body: str) -> None:
             sms.notify_owner(f"✅ Sent to {target}. AI is paused on this thread — text RESUME {target} to hand back.")
     else:
         sms.notify_owner(f"Unknown command: {cmd}. Text HELP for options.")
+
+
+# ===========================================================================
+# Owner dashboard (HTTP Basic auth) — view conversations across all channels
+# ===========================================================================
+
+_security = HTTPBasic(auto_error=True)
+
+
+def _require_login(creds: HTTPBasicCredentials = Depends(_security)) -> str:
+    """Gate the dashboard behind a single owner login (constant-time compare).
+    If DASHBOARD_PASS is blank, the dashboard is locked entirely."""
+    if not config.DASHBOARD_PASS:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Dashboard disabled (set DASHBOARD_PASS).")
+    user_ok = secrets.compare_digest(creds.username, config.DASHBOARD_USER)
+    pass_ok = secrets.compare_digest(creds.password, config.DASHBOARD_PASS)
+    if not (user_ok and pass_ok):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    return creds.username
+
+
+@app.get("/dashboard")
+def dashboard_page(_: str = Depends(_require_login)) -> FileResponse:
+    return FileResponse(Path(__file__).parent / "static" / "dashboard.html")
+
+
+@app.get("/api/threads")
+def api_threads(_: str = Depends(_require_login)) -> dict:
+    return {"stats": database.dashboard_stats(), "threads": database.list_threads()}
+
+
+@app.get("/api/threads/{conversation_id}")
+def api_thread(conversation_id: int, _: str = Depends(_require_login)) -> dict:
+    return {"messages": database.thread_messages(conversation_id)}
 
 
 # ===========================================================================

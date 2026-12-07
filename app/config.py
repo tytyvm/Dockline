@@ -31,6 +31,10 @@ ALLOWED_ORIGINS = [
     ).split(",") if o.strip()
 ]
 
+# --- Owner dashboard login (HTTP Basic). Change these before going live. ---
+DASHBOARD_USER = os.getenv("DASHBOARD_USER", "admin")
+DASHBOARD_PASS = os.getenv("DASHBOARD_PASS", "")  # blank = dashboard disabled (locked)
+
 # --- Email channel (SMTP). Leave blank to disable email; the app still runs. ---
 SMTP_HOST = os.getenv("SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
