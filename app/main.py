@@ -16,6 +16,7 @@ OWNER COMMANDS (texted from OWNER_PHONE_NUMBER to the Twilio number):
   HELP                          -> list commands
 """
 
+import asyncio
 import logging
 import secrets
 from pathlib import Path
@@ -28,7 +29,7 @@ from twilio.request_validator import RequestValidator
 from twilio.twiml.voice_response import VoiceResponse
 from twilio.twiml.messaging_response import MessagingResponse
 
-from app import ai, config, database, sms, email_channel
+from app import ai, config, database, sms, email_channel, email_poller
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -53,9 +54,26 @@ START_WORDS = {"start", "unstop", "yes"}
 
 
 @app.on_event("startup")
-def startup() -> None:
+async def startup() -> None:
     for p in config.validate():
         logger.warning("CONFIG PROBLEM: %s", p)
+    # Start the inbound-email poller loop if configured. It runs while the
+    # service is awake; a keep-alive ping keeps it alive on a free tier.
+    if email_poller.is_configured():
+        asyncio.create_task(_email_poll_loop())
+        logger.info("Email poller started (every %ss).", config.EMAIL_POLL_INTERVAL)
+
+
+async def _email_poll_loop() -> None:
+    while True:
+        try:
+            # imaplib is blocking, so run it off the event loop.
+            result = await asyncio.to_thread(email_poller.poll_once)
+            if result.get("processed"):
+                logger.info("Email poll: %s", result)
+        except Exception:
+            logger.exception("Email poll loop iteration failed")
+        await asyncio.sleep(config.EMAIL_POLL_INTERVAL)
 
 
 async def _verify_twilio(request: Request, form: dict) -> bool:
@@ -379,6 +397,13 @@ def api_thread(conversation_id: int, _: str = Depends(_require_login)) -> dict:
     return {"messages": database.thread_messages(conversation_id)}
 
 
+@app.post("/email/poll")
+async def manual_email_poll(_: str = Depends(_require_login)) -> dict:
+    """Trigger one inbound-email poll on demand (for testing or an external cron).
+    Login-protected; a cron can call it with: curl -u user:pass -X POST .../email/poll"""
+    return await asyncio.to_thread(email_poller.poll_once)
+
+
 # ===========================================================================
 # Health check
 # ===========================================================================
@@ -394,6 +419,7 @@ def health() -> dict:
             "chat": "on",  # always available; depends only on the AI brain
             "sms_voice": "on" if sms.is_configured() else "off (Twilio not configured)",
             "email": "on" if email_channel.is_configured() else "off (SMTP not configured)",
+            "email_inbound_poll": "on" if email_poller.is_configured() else "off",
             "ai_brain": "on" if ai.is_configured() else "off (ANTHROPIC_API_KEY not set)",
         },
     }

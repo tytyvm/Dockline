@@ -42,6 +42,15 @@ SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASS = os.getenv("SMTP_PASS", "")
 EMAIL_FROM = os.getenv("EMAIL_FROM", "")  # e.g. "MM Freediving <hello@mmfreediving.com>"
 
+# --- Inbound email polling (IMAP). Reuses the SMTP_USER/SMTP_PASS login. ---
+# The poller reads unseen mail, runs it through the AI, and replies. On a
+# sleeping free tier it runs whenever the service is awake; a keep-alive ping
+# (see EMAIL_SETUP.md) keeps it running 24/7.
+IMAP_HOST = os.getenv("IMAP_HOST", "imap.gmail.com")
+IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
+EMAIL_POLL_ENABLED = os.getenv("EMAIL_POLL_ENABLED", "true").lower() in ("1", "true", "yes", "on")
+EMAIL_POLL_INTERVAL = int(os.getenv("EMAIL_POLL_INTERVAL", "120"))  # seconds between polls
+
 # How many seconds the owner's forwarded phone rings before voicemail kicks in
 # (only relevant if you use Option A / <Dial> forwarding — see README)
 RING_TIMEOUT_SECONDS = 20
