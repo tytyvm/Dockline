@@ -1,7 +1,10 @@
 import importlib
+import json
 import smtplib
+import threading
 import time
 from email.message import EmailMessage
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 from fastapi.testclient import TestClient
@@ -231,3 +234,63 @@ def test_pasted_credentials_are_cleaned(monkeypatch, raw):
 def test_email_prompt_is_not_a_texting_prompt():
     assert "by EMAIL" in prompts.build_system_prompt("k", None, channel="email")
     assert "by EMAIL" not in prompts.build_system_prompt("k", None)
+
+
+@pytest.fixture
+def script(env, monkeypatch):
+    """A local stand-in for the Google script, including Google's redirect."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if data.pop("secret") != "s3cret":
+                server.answer = b'{"ok": false, "error": "bad secret"}'
+            elif not data.get("check"):
+                server.requests.append(data)
+            self.send_response(302)
+            self.send_header("Location", "/result")
+            self.end_headers()
+
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(server.answer)
+
+        def log_message(self, *a): pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    server.requests, server.answer = [], b'{"ok": true}'
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    monkeypatch.setattr(config, "GMAIL_SCRIPT_URL", f"http://127.0.0.1:{server.server_port}/exec")
+    monkeypatch.setattr(config, "GMAIL_SCRIPT_SECRET", "s3cret")
+    monkeypatch.setattr(config, "SMTP_HOST", "")
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_reply_goes_through_the_google_script(env, script):
+    uid = env.add(Message_ID="<abc@example.com>")
+    assert email_poller.poll_once()["replied"] == 1
+    [sent] = script.requests
+    assert sent["to"] == "ann@example.com" and sent["subject"] == "Re: Question"
+    assert sent["inReplyTo"] == "<abc@example.com>" and sent["name"] == "Biz"
+    assert not env.smtp.sent and env.flags(uid) == {"\\Seen"}
+
+
+def test_script_send_error_is_retried_with_the_same_id(env, script):
+    email_poller._sending_ok = True
+    uid = env.add(Message_ID="<abc@example.com>")
+    script.answer = b'{"ok": false, "error": "quota"}'
+    assert email_poller.poll_once()["failed"] == 1
+    assert env.flags(uid) == set()
+    script.answer = b'{"ok": true}'
+    assert email_poller.poll_once()["replied"] == 1
+    assert script.requests[0]["id"] == script.requests[1]["id"]
+
+
+def test_script_setup_mistakes_are_explained(env, script, monkeypatch):
+    script.answer = b"<html>Sign in</html>"
+    assert "/exec" in email_channel.check_connection()
+    monkeypatch.setattr(config, "GMAIL_SCRIPT_SECRET", "wrong")
+    assert "GMAIL_SCRIPT_SECRET" in email_channel.check_connection()

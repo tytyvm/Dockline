@@ -55,6 +55,10 @@ _smtp_user = os.getenv("SMTP_USER", "").strip()
 # Accept "Name <address>" too, in case EMAIL_FROM's value was pasted here.
 SMTP_USER = _squash(parseaddr(_smtp_user)[1] if "<" in _smtp_user else _smtp_user)
 SMTP_PASS = _squash(os.getenv("SMTP_PASS", ""))
+# Alternative to SMTP for hosts that block it (Render's free plan): a small Google
+# script that sends from the Gmail account. Used when both are set. See EMAIL_SETUP.md.
+GMAIL_SCRIPT_URL = _squash(os.getenv("GMAIL_SCRIPT_URL", ""))
+GMAIL_SCRIPT_SECRET = _squash(os.getenv("GMAIL_SCRIPT_SECRET", ""))
 EMAIL_FROM = " ".join(os.getenv("EMAIL_FROM", "").split())  # e.g. "MM Freediving <hello@mmfreediving.com>"
 
 # --- Inbound email polling (IMAP). Reuses the SMTP_USER/SMTP_PASS login. ---
