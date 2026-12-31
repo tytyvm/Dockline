@@ -71,8 +71,17 @@ In the Twilio Console, open your 561 number
 Then set **conditional call forwarding** on your real line so only *unanswered*
 calls forward to the 561 number (carrier dial codes in README.md).
 
-> Voice works even before A2P. Only the outbound *text-back* needs the campaign
-> Verified. So you can test the call + voicemail flow now.
+Test it from a phone other than `OWNER_PHONE_NUMBER`, because the app skips the
+owner's own calls.
+
+> **Calls and voicemail work before A2P is approved.** Until then the greeting doesn't
+> promise a text, and you get each missed call and voicemail by email (at
+> `OWNER_ALERT_EMAIL`, or `SMTP_USER` if that is blank).
+>
+> **Once the campaign shows Verified**, set `TEXTING_LIVE=true` in Render. Callers can
+> then press 1 to get a text, and you get text alerts too. The campaign wording is in
+> `CAMPAIGN.md`, and the matching website pages are in `website/`. If a carrier blocks a text, you get an email with the
+> reason.
 
 ## 6. EMAIL
 See `EMAIL_SETUP.md`. On Render's free plan, sending goes through a small Google script.

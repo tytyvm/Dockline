@@ -26,6 +26,11 @@ TWILIO_PHONE_NUMBER = os.getenv("TWILIO_PHONE_NUMBER", "")
 
 OWNER_PHONE_NUMBER = os.getenv("OWNER_PHONE_NUMBER", "")
 
+# Set to true only once the carriers approve the texting campaign (A2P 10DLC).
+# Until then US carriers block every text, so the greeting doesn't promise one
+# and owner alerts go by email.
+TEXTING_LIVE = os.getenv("TEXTING_LIVE", "false").strip().lower() in ("1", "true", "yes", "on")
+
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 BUSINESS_NAME = os.getenv("BUSINESS_NAME", "MM Freediving")
 KNOWLEDGE_FILE = os.getenv("KNOWLEDGE_FILE", "app/knowledge/mm_freediving.md")
@@ -79,8 +84,18 @@ EMAIL_MAX_REPLIES_PER_DAY = int(os.getenv("EMAIL_MAX_REPLIES_PER_DAY", "10"))
 # (only relevant if you use Option A / <Dial> forwarding — see README)
 RING_TIMEOUT_SECONDS = 20
 
-# Max length of a voicemail recording in seconds
-MAX_VOICEMAIL_SECONDS = 120
+# Max length of a voicemail recording in seconds. Twilio only transcribes
+# recordings shorter than 120 seconds, so stay under that.
+MAX_VOICEMAIL_SECONDS = 110
+
+# Most website contact forms accepted per day, so a bot can't flood the owner.
+CONTACT_DAILY_LIMIT = 50
+
+# Someone texted within this many minutes isn't sent the missed-call text again.
+MISSED_CALL_QUIET_MINUTES = 30
+
+# Where alerts about calls, voicemails and texts are emailed. Defaults to the business mailbox.
+OWNER_ALERT_EMAIL = _squash(os.getenv("OWNER_ALERT_EMAIL", "")) or SMTP_USER
 
 
 def validate() -> list[str]:

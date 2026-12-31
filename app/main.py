@@ -18,7 +18,9 @@ OWNER COMMANDS (texted from OWNER_PHONE_NUMBER to the Twilio number):
 
 import asyncio
 import logging
+import re
 import secrets
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response, status
@@ -136,7 +138,12 @@ def handle_inbound(channel: str, sender_id: str, body: str,
     database.add_message(sender_id, "customer", body, channel=channel)
 
     if convo["ai_paused"]:
-        sms.notify_owner(f"💬 {channel}:{sender_id} (AI paused): \"{body[:280]}\"")
+        alert = (f"New {channel} message from {sender_id}",
+                 f"💬 {channel}:{sender_id} (AI paused): \"{body[:280]}\"")
+        if background is not None:
+            background.add_task(sms.alert_owner, *alert)
+        else:
+            sms.alert_owner(*alert)
         return None
 
     if channel == "chat":
@@ -162,7 +169,8 @@ def send_ai_reply(channel: str, sender_id: str) -> None:
             channel, sender_id,
             f"Thanks for reaching out to {config.BUSINESS_NAME}! The owner will get back to you shortly.",
         )
-        sms.notify_owner(f"⚠️ AI failed to reply to {channel}:{sender_id} — please follow up manually.")
+        sms.alert_owner(f"Please reply to {sender_id}",
+                        f"⚠️ AI failed to reply to {channel}:{sender_id} — please follow up manually.")
 
 
 def send_reply(channel: str, recipient: str, text: str, record: bool = True) -> bool:
@@ -210,6 +218,56 @@ async def inbound_chat(request: Request) -> dict:
 
 
 # ===========================================================================
+# Website contact form (mmfreediving.com/sms.html). Agreeing to texts is optional.
+# ===========================================================================
+
+@app.post("/contact")
+async def contact(request: Request, background: BackgroundTasks) -> dict:
+    try:
+        data = await request.json()
+        name, email, phone, question = (
+            str(data.get(k) or "").strip()[:limit]
+            for k, limit in (("name", 100), ("email", 200), ("phone", 30), ("question", 2000)))
+        agreed = data.get("agree_texts") is True
+    except Exception:
+        raise HTTPException(400, "Invalid form")
+    if data.get("website"):  # hidden field that only bots fill in
+        return {"ok": True}
+
+    digits = re.sub(r"\D", "", phone)
+    number = f"+1{digits[-10:]}" if re.fullmatch(r"1?\d{10}", digits) else ""
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(422, "Please enter a valid email address.")
+    if agreed and not number:
+        raise HTTPException(422, "Please enter a US mobile number, or untick the text box.")
+    if database.count_forms_today() >= config.CONTACT_DAILY_LIMIT:
+        raise HTTPException(429, "Too many messages today")
+
+    database.add_message(email, "customer", f"{database.FORM_NOTE} {name}] {question}", channel="email")
+    background.add_task(handle_contact, name, email, number or phone, question, agreed)
+    return {"ok": True}
+
+
+def handle_contact(name: str, email: str, phone: str, question: str, agreed: bool) -> None:
+    if agreed:
+        is_new = not database.may_text(phone)
+        database.record_text_consent(phone, "on the website form")
+        if is_new and config.TEXTING_LIVE and database.may_text(phone):
+            sms.send_sms(
+                phone,
+                f"{config.BUSINESS_NAME}: You're signed up for texts about courses, scheduling and "
+                "bookings. Msg frequency varies. Msg & data rates may apply. "
+                "Reply HELP for help, STOP to opt out.",
+            )
+    sms.alert_owner(
+        f"Website message from {name or email}",
+        f"✉️ {name or 'Someone'} filled in the website form.\n\nEmail: {email}\n"
+        f"Phone: {phone or 'not given'}\nAgreed to texts: {'yes' if agreed else 'no'}\n\n"
+        f"{question or '(no question)'}",
+    )
+
+
+# ===========================================================================
 # CHANNEL: Email  (inbound-parse webhook -> AI -> reply by email)
 # ===========================================================================
 
@@ -223,7 +281,6 @@ async def inbound_email(request: Request, background: BackgroundTasks,
 
     Login-protected, because it emails whatever address it is given. Give a
     provider the URL as https://user:pass@host/email (the dashboard login)."""
-    import re
     try:
         ctype = request.headers.get("content-type", "")
         if "application/json" in ctype:
@@ -262,39 +319,104 @@ async def voice(request: Request, background: BackgroundTasks) -> Response:
 
     caller = form.get("From", "")
     logger.info("Missed call from %s", caller)
-    if caller and caller != config.OWNER_PHONE_NUMBER:
+    if caller != config.OWNER_PHONE_NUMBER:
         background.add_task(handle_missed_call, caller)
 
     vr = VoiceResponse()
-    vr.say(
-        f"You've reached {config.BUSINESS_NAME}. We're probably out on the water. "
-        "This call may be recorded. Leave a message after the tone, or hang up "
-        "and we'll text you right back.",
-        voice="Polly.Matthew",
-    )
+    vr.say(f"You've reached {config.BUSINESS_NAME}. Sorry we missed you.", voice="Polly.Matthew")
+    if config.TEXTING_LIVE:
+        # Texts are optional: only callers who press 1 get one. The campaign
+        # registration (CAMPAIGN.md) quotes this, so change the two together.
+        gather = vr.gather(num_digits=1, timeout=3, action=f"{config.PUBLIC_BASE_URL}/voice/keys")
+        gather.say(TEXT_OFFER, voice="Polly.Matthew")
+    _take_message(vr)
+    return Response(content=str(vr), media_type="application/xml")
+
+
+TEXT_OFFER = (
+    "If you'd like our automated assistant to text you at this number about your call, press 1. "
+    "Message frequency varies. Message and data rates may apply. "
+    "Reply stop at any time to opt out, or help for help. "
+    "Texts are optional. To leave a message instead, stay on the line."
+)
+
+
+def _take_message(vr: VoiceResponse) -> None:
+    vr.say("This call may be recorded. Please leave your name, number and a message after the "
+           "tone, and we'll get back to you.", voice="Polly.Matthew")
     vr.record(
+        # Without an action Twilio requests this page again after the recording, which
+        # replays the greeting and counts as a second missed call.
+        action=f"{config.PUBLIC_BASE_URL}/voice/done",
         max_length=config.MAX_VOICEMAIL_SECONDS,
         play_beep=True,
         transcribe=True,
         transcribe_callback=f"{config.PUBLIC_BASE_URL}/voice/transcription",
     )
     vr.hangup()
+
+
+@app.post("/voice/keys")
+async def voice_keys(request: Request, background: BackgroundTasks) -> Response:
+    """The caller pressed a key after the greeting: 1 means they want a text."""
+    form = dict((await request.form()).items())
+    if not await _verify_twilio(request, form):
+        return Response(status_code=403)
+    vr = VoiceResponse()
+    caller = form.get("From", "")
+    if form.get("Digits") == "1" and config.TEXTING_LIVE and _is_us_number(caller):
+        background.add_task(text_caller_back, caller)
+        vr.say("Thanks, we'll text you now. You can hang up, or leave a message too.",
+               voice="Polly.Matthew")
+    _take_message(vr)
     return Response(content=str(vr), media_type="application/xml")
 
 
+@app.post("/voice/done")
+async def voice_done(request: Request) -> Response:
+    """Twilio asks what to do next once the voicemail is recorded: end the call."""
+    form = dict((await request.form()).items())
+    if not await _verify_twilio(request, form):
+        return Response(status_code=403)
+    vr = VoiceResponse()
+    vr.say("Thanks, we got your message. Goodbye.", voice="Polly.Matthew")
+    vr.hangup()
+    return Response(content=str(vr), media_type="application/xml")
+
+
+def _is_us_number(number: str) -> bool:
+    """False for withheld caller ID ("anonymous"), which can't be texted."""
+    return bool(re.fullmatch(r"\+1\d{10}", number))
+
+
 def handle_missed_call(caller: str) -> None:
-    convo = database.get_or_create_conversation(caller)
-    if convo["opted_out"]:
-        logger.info("Caller %s has opted out; not texting back.", caller)
+    subject = f"Missed call from {caller or 'a hidden number'}"
+    if _is_us_number(caller):
+        database.add_message(caller, "system", "[Missed call received]")
+    sms.alert_owner(subject, f"📞 {subject}. You'll get another email if they ask for a text "
+                             "or leave a voicemail. Otherwise, please call them back.")
+
+
+def text_caller_back(caller: str) -> None:
+    """The caller asked for a text by pressing 1."""
+    since = (datetime.now(timezone.utc)
+             - timedelta(minutes=config.MISSED_CALL_QUIET_MINUTES)).isoformat()
+    texted_recently = database.count_messages_since(caller, "assistant", since) > 0
+    database.record_text_consent(caller, "by pressing 1 on a call")
+    if texted_recently:
         return
-    database.add_message(caller, "system", "[Missed call received]")
-    sms.send_sms(
+    if not database.may_text(caller):
+        outcome = "They opted out of texts earlier, so please call them back."
+    elif sms.send_sms(
         caller,
-        f"Hey, this is the booking assistant for {config.BUSINESS_NAME} — sorry we "
-        "missed your call! Are you looking to book a trip, or do you have a question "
-        "I can help with? (Reply STOP to opt out.)",
-    )
-    sms.notify_owner(f"📞 Missed call from {caller}. I texted them back — watch this thread.")
+        f"Hi, this is the automated assistant for {config.BUSINESS_NAME}. Sorry we missed "
+        "your call! Are you looking to book, or do you have a question I can help with? "
+        "Msg frequency varies. Msg & data rates may apply. Reply HELP for help, STOP to opt out.",
+    ):
+        outcome = "I'm texting them now."
+    else:
+        outcome = "My text to them failed, so please call them back."
+    sms.alert_owner(f"{caller} asked for a text", f"📱 {caller} pressed 1 to get a text. {outcome}")
 
 
 @app.post("/voice/transcription")
@@ -302,19 +424,27 @@ async def transcription(request: Request, background: BackgroundTasks) -> Respon
     form = dict((await request.form()).items())
     if not await _verify_twilio(request, form):
         return Response(status_code=403)
-
-    caller = form.get("From", "")
     text = (form.get("TranscriptionText") or "").strip()
-    status = form.get("TranscriptionStatus", "")
-
-    if caller and status == "completed" and text:
-        logger.info("Voicemail transcript from %s: %s", caller, text[:120])
-        database.set_voicemail(caller, text)
-        database.add_message(caller, "system", f"[Voicemail transcript: {text}]")
-        sms.notify_owner(f"🎙 Voicemail from {caller}: \"{text[:300]}\"")
-        background.add_task(send_ai_reply, "sms", caller)
-
+    if form.get("TranscriptionStatus") != "completed":
+        text = ""
+    background.add_task(handle_voicemail, form.get("From", ""), text, form.get("RecordingUrl", ""))
     return Response(status_code=204)
+
+
+def handle_voicemail(caller: str, text: str, recording_url: str) -> None:
+    said = f'"{text}"' if text else "I couldn't turn it into text, so please listen to it."
+    sms.alert_owner(
+        f"Voicemail from {caller or 'a hidden number'}",
+        f"🎙 Voicemail from {caller or 'a hidden number'}: {said}\n\nRecording: {recording_url}",
+    )
+    if not text or not _is_us_number(caller):
+        return
+    logger.info("Voicemail transcript from %s: %s", caller, text[:120])
+    database.set_voicemail(caller, text)
+    database.add_message(caller, "system", f"[Voicemail transcript: {text}]")
+    convo = database.get_or_create_conversation(caller)
+    if config.TEXTING_LIVE and database.may_text(caller) and not convo["ai_paused"]:
+        send_ai_reply("sms", caller)
 
 
 # ===========================================================================
@@ -337,6 +467,23 @@ async def inbound_sms(request: Request, background: BackgroundTasks) -> Response
 
     handle_inbound("sms", sender, body, background=background)
     return Response(content=str(MessagingResponse()), media_type="application/xml")
+
+
+@app.post("/sms/status")
+async def sms_status(request: Request, background: BackgroundTasks) -> Response:
+    """Twilio reports what became of a text we sent to a customer."""
+    form = dict((await request.form()).items())
+    if not await _verify_twilio(request, form):
+        return Response(status_code=403)
+    if form.get("MessageStatus") in ("failed", "undelivered"):
+        to, code = form.get("To", ""), form.get("ErrorCode", "unknown")
+        logger.error("Text to %s was not delivered (Twilio error %s)", to, code)
+        background.add_task(
+            sms.alert_owner, f"Text to {to} was not delivered",
+            f"⚠️ My text to {to} was not delivered, so please contact them yourself. "
+            f"Reason: https://www.twilio.com/docs/api/errors/{code}",
+        )
+    return Response(status_code=204)
 
 
 # ===========================================================================
@@ -422,6 +569,7 @@ def health() -> dict:
         "channels": {
             "chat": "on",  # always available; depends only on the AI brain
             "sms_voice": "on" if sms.is_configured() else "off (Twilio not configured)",
+            "texting": "on" if config.TEXTING_LIVE else "off (set TEXTING_LIVE=true once the campaign is approved)",
             "email": "on" if email_channel.is_configured() else "off (email not configured)",
             "email_inbound_poll": email_poller.status(),
             "ai_brain": "on" if ai.is_configured() else "off (ANTHROPIC_API_KEY not set)",
