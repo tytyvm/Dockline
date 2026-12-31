@@ -49,6 +49,12 @@ _NEW_CONVERSATIONS_SCHEMA = """
         ai_paused INTEGER NOT NULL DEFAULT 0,
         opted_out INTEGER NOT NULL DEFAULT 0,
         voicemail_text TEXT,
+        needs_owner TEXT,
+        email_message_id TEXT,
+        email_subject TEXT,
+        chat_seen_at TEXT,
+        paused_at TEXT,
+        draft TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         UNIQUE(channel, sender_id)
@@ -69,11 +75,34 @@ def init_db() -> None:
                 created_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS settings (
+                name TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
+            -- Every saved version of the assistant's document. The newest is in use.
+            CREATE TABLE IF NOT EXISTS documents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_messages_conversation
                 ON messages(conversation_id, id);
             """
         )
     _migrate_legacy_schema()
+    _add_missing_columns()
+
+
+def _add_missing_columns() -> None:
+    """Columns added after the first release, for databases created before them."""
+    with get_db() as db:
+        have = {r["name"] for r in db.execute("PRAGMA table_info(conversations)").fetchall()}
+        for column in ("needs_owner", "email_message_id", "email_subject", "chat_seen_at",
+                       "paused_at", "draft"):
+            if column not in have:
+                db.execute(f"ALTER TABLE conversations ADD COLUMN {column} TEXT")
 
 
 def _migrate_legacy_schema() -> None:
@@ -135,6 +164,10 @@ def add_message(sender_id: str, role: str, body: str, channel: str = "sms") -> N
             (convo["id"], role, body, _now()),
         )
         db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (_now(), convo["id"]))
+        if role == "owner":  # they answered, so it no longer waits for them
+            db.execute("UPDATE conversations SET needs_owner = NULL WHERE id = ?", (convo["id"],))
+        if role in ("owner", "assistant"):  # answered, so a waiting draft is out of date
+            db.execute("UPDATE conversations SET draft = NULL WHERE id = ?", (convo["id"],))
 
 
 def get_messages(sender_id: str, limit: int = 40, channel: str = "sms") -> list[sqlite3.Row]:
@@ -201,9 +234,80 @@ def set_paused(sender_id: str, paused: bool, channel: str = "sms") -> None:
     convo = get_or_create_conversation(sender_id, channel=channel)
     with get_db() as db:
         db.execute(
-            "UPDATE conversations SET ai_paused = ?, updated_at = ? WHERE id = ?",
-            (1 if paused else 0, _now(), convo["id"]),
+            "UPDATE conversations SET ai_paused = ?, paused_at = ? WHERE id = ?",
+            (1 if paused else 0, _now() if paused else None, convo["id"]),
         )
+
+
+def set_needs_owner(sender_id: str, reason: str | None, channel: str = "sms") -> None:
+    """Put a conversation on the dashboard's "Needs you" list, or take it off with None."""
+    convo = get_or_create_conversation(sender_id, channel=channel)
+    with get_db() as db:
+        db.execute("UPDATE conversations SET needs_owner = ? WHERE id = ?", (reason, convo["id"]))
+
+
+def set_draft(sender_id: str, draft: str | None, channel: str = "sms") -> None:
+    convo = get_or_create_conversation(sender_id, channel=channel)
+    with get_db() as db:
+        db.execute("UPDATE conversations SET draft = ? WHERE id = ?", (draft, convo["id"]))
+
+
+def get_setting(name: str) -> str | None:
+    with get_db() as db:
+        row = db.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_setting(name: str, value: str) -> None:
+    with get_db() as db:
+        db.execute("INSERT INTO settings (name, value) VALUES (?, ?) "
+                   "ON CONFLICT(name) DO UPDATE SET value = excluded.value", (name, value))
+
+
+def save_document(body: str) -> None:
+    with get_db() as db:
+        db.execute("INSERT INTO documents (body, created_at) VALUES (?, ?)", (body, _now()))
+
+
+def latest_document() -> str | None:
+    with get_db() as db:
+        row = db.execute("SELECT body FROM documents ORDER BY id DESC LIMIT 1").fetchone()
+    return row["body"] if row else None
+
+
+def list_documents(limit: int = 30) -> list[dict]:
+    with get_db() as db:
+        rows = db.execute("SELECT * FROM documents ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def set_email_thread(sender_id: str, message_id: str | None, subject: str | None) -> None:
+    """Remember the customer's latest email, so the owner's reply lands in the same thread."""
+    convo = get_or_create_conversation(sender_id, channel="email")
+    with get_db() as db:
+        db.execute("UPDATE conversations SET email_message_id = ?, email_subject = ? WHERE id = ?",
+                   (message_id, subject, convo["id"]))
+
+
+def owner_chat_messages(session_id: str, after_id: int) -> list[dict]:
+    """The owner's messages a chat visitor hasn't seen yet. Also notes that the visitor's
+    chat window can receive them. Never creates a conversation."""
+    with get_db() as db:
+        db.execute("UPDATE conversations SET chat_seen_at = ? WHERE channel = 'chat' AND sender_id = ?",
+                   (_now(), session_id))
+        rows = db.execute(
+            "SELECT m.id, m.body FROM messages m JOIN conversations c ON c.id = m.conversation_id "
+            "WHERE c.channel = 'chat' AND c.sender_id = ? AND m.role = 'owner' AND m.id > ? "
+            "ORDER BY m.id",
+            (session_id, after_id),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_conversation(conversation_id: int) -> dict | None:
+    with get_db() as db:
+        row = db.execute("SELECT * FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+    return dict(row) if row else None
 
 
 def set_opted_out(sender_id: str, opted_out: bool, channel: str = "sms") -> None:
@@ -225,19 +329,20 @@ def recent_conversations(limit: int = 100) -> list[sqlite3.Row]:
 
 def list_threads(limit: int = 200) -> list[dict]:
     """Dashboard feed: every conversation with its last message + message count,
-    newest activity first. One row per (channel, sender_id)."""
+    those waiting for the owner first,
+    then newest activity. One row per (channel, sender_id)."""
     with get_db() as db:
         rows = db.execute(
             """
             SELECT c.id, c.channel, c.sender_id, c.display_name,
-                   c.ai_paused, c.opted_out, c.updated_at,
+                   c.ai_paused, c.opted_out, c.needs_owner, c.updated_at,
                    (SELECT body FROM messages m WHERE m.conversation_id = c.id
                       ORDER BY m.id DESC LIMIT 1) AS last_body,
                    (SELECT role FROM messages m WHERE m.conversation_id = c.id
                       ORDER BY m.id DESC LIMIT 1) AS last_role,
                    (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS msg_count
             FROM conversations c
-            ORDER BY c.updated_at DESC
+            ORDER BY c.needs_owner IS NULL, c.updated_at DESC
             LIMIT ?
             """,
             (limit,),
@@ -255,18 +360,15 @@ def thread_messages(conversation_id: int) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def dashboard_stats() -> dict:
-    """Headline counts for the dashboard."""
+def dashboard_stats(today_start: str, week_start: str) -> dict:
+    """Headline counts. The browser sends the start times, since only it knows the
+    owner's time zone."""
     with get_db() as db:
-        total = db.execute("SELECT COUNT(*) AS n FROM conversations").fetchone()["n"]
-        by_channel = {
-            r["channel"]: r["n"]
-            for r in db.execute(
-                "SELECT channel, COUNT(*) AS n FROM conversations GROUP BY channel"
-            ).fetchall()
+        def count(sql: str, *args) -> int:
+            return db.execute(f"SELECT COUNT(*) AS n FROM {sql}", args).fetchone()["n"]
+
+        return {
+            "needs_you": count("conversations WHERE needs_owner IS NOT NULL"),
+            "new_today": count("conversations WHERE created_at >= ?", today_start),
+            "ai_replies_week": count("messages WHERE role = 'assistant' AND created_at >= ?", week_start),
         }
-        today = db.execute(
-            "SELECT COUNT(*) AS n FROM conversations WHERE substr(created_at,1,10) = substr(?,1,10)",
-            (_now(),),
-        ).fetchone()["n"]
-    return {"total": total, "by_channel": by_channel, "new_today": today}

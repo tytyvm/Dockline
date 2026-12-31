@@ -7,7 +7,7 @@ send_sms / notify_owner just log and return False — chat and email keep workin
 
 import logging
 
-from app import config, database, email_channel
+from app import config, database, email_channel, workflow
 
 logger = logging.getLogger(__name__)
 
@@ -70,11 +70,15 @@ def notify_owner(body: str) -> None:
         logger.exception("Failed to notify owner")
 
 
-def alert_owner(subject: str, body: str) -> None:
+def alert_owner(subject: str, body: str, event: str | None = None) -> None:
     """Tell the owner about a call, voicemail or text: by email, and by text too
-    once texting is live. Sending email can be slow, so call this from a background task."""
+    once texting is live. Sending email can be slow, so call this from a background task.
+    event names the alert on the Workflow page, where the owner can turn it off."""
+    settings = workflow.load()
+    if event and not getattr(settings.alerts, event):
+        return
+    to = settings.alert_email or config.OWNER_ALERT_EMAIL
     if config.TEXTING_LIVE:
         notify_owner(body)
-    if not (config.OWNER_ALERT_EMAIL
-            and email_channel.send_email(config.OWNER_ALERT_EMAIL, body, subject=subject)):
+    if not (to and email_channel.send_email(to, body, subject=subject)):
         logger.error("Owner alert email was not sent: %s", subject)

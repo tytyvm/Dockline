@@ -1,137 +1,720 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Dockline — Dashboard</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dockline Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23182026'/%3E%3Cpath d='M6 11h20M12 11v12M20 11v12' stroke='%23fff' stroke-width='3.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
-  :root{
-    --ink:#07171E; --ink-2:#0d2733; --panel:#ffffff; --bg:#eef2f4;
-    --line:#dce3e7; --muted:#64757d; --text:#17242b;
-    --glass:#16a57c; --glass-soft:#e6f6f0; --accent:#0b6ea8;
-    --sms:#16a57c; --chat:#0b6ea8; --email:#8a5cf6; --fb:#1877f2;
-  }
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
-  .top{background:var(--ink);color:#fff;height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 20px}
-  .brand{font-weight:700;font-size:17px;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
-  .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--glass)}
-  .top .biz{font-size:13px;color:#9fb4bd}
-  .stats{display:flex;gap:10px;padding:14px 20px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
-  .stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:96px}
-  .stat .n{font-size:22px;font-weight:700;line-height:1}
-  .stat .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
-  .wrap{display:flex;height:calc(100vh - 56px - 61px)}
-  .list{width:380px;max-width:42%;border-right:1px solid var(--line);overflow-y:auto;background:var(--panel)}
-  .row{padding:13px 16px;border-bottom:1px solid var(--line);cursor:pointer;transition:background .12s}
-  .row:hover{background:#f5f8f9}
-  .row.active{background:var(--glass-soft)}
-  .row .r1{display:flex;align-items:center;gap:8px;justify-content:space-between}
-  .who{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .time{font-size:11px;color:var(--muted);flex:none}
-  .snip{font-size:13px;color:var(--muted);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .badge{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 7px;border-radius:5px;color:#fff;flex:none}
-  .b-sms{background:var(--sms)} .b-chat{background:var(--chat)} .b-email{background:var(--email)} .b-fb{background:var(--fb)}
-  .flag{font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;flex:none}
-  .flag.paused{background:#fff4e5;color:#b25e00} .flag.opted{background:#fde8e8;color:#b42318}
-  .thread{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
-  .thead{padding:14px 20px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
-  .thead .who{font-size:16px}
-  .msgs{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:10px}
-  .msg{max-width:72%;padding:10px 13px;border-radius:14px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}
-  .m-customer{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px}
-  .m-assistant{align-self:flex-end;background:var(--glass);color:#042b21;border-bottom-right-radius:4px}
-  .m-owner{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
-  .m-system{align-self:center;background:#e9eef1;color:var(--muted);font-size:12px;border-radius:20px;padding:5px 12px}
-  .mrole{font-size:10px;text-transform:uppercase;letter-spacing:.05em;opacity:.6;margin-bottom:3px}
-  .mtime{font-size:10px;opacity:.5;margin-top:4px}
-  .empty{margin:auto;color:var(--muted);text-align:center;padding:40px}
-  .empty h3{font-weight:600;margin-bottom:6px;color:var(--text)}
-  .refresh{background:rgba(255,255,255,.12);border:none;color:#fff;font-size:12px;padding:6px 12px;border-radius:7px;cursor:pointer}
-  .refresh:hover{background:rgba(255,255,255,.2)}
+:root{color-scheme:light;--ink:#182026;--soft:#59636b;--line:#dfe3e6;--firm:#b9c1c7;--side:#f5f6f7;--hover:#eef0f2;--accent:#1f5673;--accent-dark:#163f55;--tint:#edf3f6;--warn:#8a4b08;--bad:#a4281c}
+*{box-sizing:border-box;min-width:0;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{height:100vh;height:100dvh;display:grid;grid-template-columns:208px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);overflow:hidden;background:#fff;color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+h1{font-size:20px;font-weight:600;line-height:1.3}
+h2{font-size:16px;font-weight:600;line-height:1.4}
+h3{font-size:14px;font-weight:600}
+[hidden]{display:none!important}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.soft{color:var(--soft)}
+.small{font-size:13px}
+.btn{min-height:36px;padding:6px 14px;border:1px solid var(--firm);border-radius:4px;background:#fff;font-weight:500;white-space:nowrap;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;justify-content:center}
+.btn:hover{background:var(--hover)}
+.btn.main{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.main:hover{background:var(--accent-dark)}
+.btn:disabled{opacity:.45;cursor:default}
+.text{border:0;background:none;padding:4px 0;color:var(--accent);font-weight:500;text-align:left}
+.text:hover{text-decoration:underline;text-underline-offset:3px}
+.text:disabled{color:var(--firm);text-decoration:none;cursor:default}
+input:not([type=checkbox]):not([type=radio]),textarea,select{width:100%;min-height:36px;padding:7px 10px;border:1px solid var(--firm);border-radius:4px;background:#fff}
+input:focus,textarea:focus,select:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
+textarea{resize:none;display:block}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);flex:none;margin:0}
+.error{color:var(--bad);font-weight:500}
+
+#banner{grid-column:1/-1;background:#fdf6e7;border-bottom:1px solid #e8d7ae;padding:8px 20px;font-size:14px}
+#banner.down{background:#fbeceb;border-color:#e6b9b5}
+#side{grid-row:2;background:var(--side);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:20px;overflow-y:auto}
+.brand{padding:0 8px;line-height:1.35}
+.brand b{font-size:17px;font-weight:600;display:block}
+#side nav{display:grid;gap:2px}
+#side nav a{display:flex;justify-content:space-between;padding:7px 8px;border-radius:4px;color:var(--ink);text-decoration:none;font-weight:500}
+#side nav a:hover{background:var(--hover)}
+#side nav a[aria-current]{background:#e1e6ea}
+#channels{margin-top:auto;list-style:none;padding:12px 8px 0;border-top:1px solid var(--line);font-size:13px;display:grid;gap:3px}
+#channels li{display:flex;justify-content:space-between}
+.page{grid-row:2;overflow-y:auto;min-height:0}
+
+/* Inbox */
+#inbox{display:grid;grid-template-columns:320px minmax(0,1fr);overflow:hidden}
+#lists{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.top{padding:16px 16px 0}
+.tabs{display:flex;gap:20px;border-bottom:1px solid var(--line);padding:0 16px;margin-top:10px}
+.tabs button{border:0;background:none;padding:8px 0;color:var(--soft);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
+#list{overflow-y:auto;flex:1;list-style:none;padding:0}
+.item{display:block;width:100%;text-align:left;padding:11px 16px;border:0;border-bottom:1px solid var(--line);background:none;line-height:1.45}
+.item:hover{background:var(--side)}
+.item[aria-current=true]{background:var(--tint)}
+.item:focus-visible{outline-offset:-2px}
+.item>span{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.item b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item time,.item .meta{font-size:13px;color:var(--soft);flex:none}
+.item .snip{display:block;font-size:14px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.need{color:var(--warn);font-weight:500;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{padding:40px 24px;color:var(--soft);max-width:46ch}
+.empty h2{color:var(--ink);margin-bottom:4px}
+#thread{display:grid;grid-template-columns:minmax(0,1fr) 250px;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
+#none{grid-column:1/-1}
+#head{display:flex;gap:10px;align-items:center;padding:12px 24px;border-bottom:1px solid var(--line);min-height:62px}
+#head h1{flex:1;overflow-wrap:anywhere}
+#back{display:none}
+#log{flex:1;overflow-y:auto;min-height:0;padding:4px 24px 20px}
+.msg{padding:16px 0;border-bottom:1px solid var(--line);max-width:720px}
+.msg:last-child{border:0}
+.msg header{display:flex;justify-content:space-between;gap:12px;margin-bottom:3px}
+.msg header b{font-weight:600}
+.msg header span{color:var(--soft);font-size:13px;flex:none}
+.msg p{white-space:pre-wrap;overflow-wrap:anywhere}
+.msg .subject{font-weight:500}
+.msg.auto header b{color:var(--accent)}
+.event{padding:9px 0;border-bottom:1px solid var(--line);max-width:720px;display:flex;justify-content:space-between;gap:12px;color:var(--soft);font-size:14px}
+.event span:last-child{font-size:13px;flex:none}
+#reply{border-top:1px solid var(--line);padding:14px 24px 16px}
+#draftnote{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:6px;font-size:14px}
+#text{max-height:240px;min-height:64px;overflow-y:auto}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px}
+#info{grid-column:2;grid-row:1/4;border-left:1px solid var(--line);padding:16px 18px;overflow-y:auto;display:grid;align-content:start;gap:20px}
+#info dl{display:grid;gap:8px;margin-top:6px}
+#info dt{font-size:13px;color:var(--soft)}
+#info dd{margin:0;overflow-wrap:anywhere}
+#info .btn{margin-top:8px}
+
+/* Knowledge and workflow */
+.pagehead{position:sticky;top:0;z-index:2;background:#fff;border-bottom:1px solid var(--line);padding:14px 32px;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.pagehead>div:first-child{flex:1 1 300px}
+.actions{display:flex;gap:8px;align-items:center}
+.actions span:empty{display:none}
+#doc{display:grid;grid-template-columns:minmax(0,740px) 300px;gap:48px;padding:24px 32px 80px}
+.section{border-bottom:1px solid var(--line);padding:18px 0}
+.section:first-child{padding-top:0}
+.section .title{display:flex;gap:8px;align-items:center;margin-bottom:4px}
+.section .title input{font-size:16px;font-weight:600;border-color:transparent;padding-left:0}
+.section .title input:hover{border-color:var(--line);padding-left:10px}
+.section .title input:focus{padding-left:10px}
+.section .tools{display:flex;gap:14px;flex:none;font-size:13px}
+.section textarea{border-color:transparent;padding:4px 0;line-height:1.65}
+.section textarea:hover{border-color:var(--line);padding:4px 10px}
+.section textarea:focus{padding:4px 10px}
+#plain{min-height:60vh;line-height:1.65}
+.aside{display:grid;gap:28px;align-content:start}
+.aside ul{list-style:none;padding:0;margin-top:6px;display:grid;gap:2px}
+.aside li{overflow:hidden}
+.aside .text{width:100%;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ask{display:grid;gap:8px;margin-top:8px}
+#answer{border-left:2px solid var(--firm);padding:2px 0 2px 12px;margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+#flow{padding:8px 32px 100px;max-width:1000px}
+.group{display:grid;grid-template-columns:240px minmax(0,1fr);gap:16px 40px;padding:28px 0;border-bottom:1px solid var(--line)}
+.group:last-child{border:0}
+.group>div:first-child p{color:var(--soft);font-size:14px;margin-top:4px}
+.fields{display:grid;gap:18px}
+.fields label.block,.fields .block{display:block;font-weight:500}
+.fields .block .soft{font-weight:400;display:block;font-size:14px;margin-bottom:6px}
+.fields .block>input,.fields .block>select,.fields .block>textarea{margin-top:5px;font-weight:400}
+.rows{display:grid}
+.rows>div{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:12px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+.rows>div:first-child{padding-top:0}
+.rows .soft{font-size:14px;display:block}
+.day{display:grid;grid-template-columns:130px 1fr 20px 1fr;gap:8px;align-items:center;padding:4px 0;max-width:440px}
+.check{display:flex;gap:10px;align-items:center;min-height:30px}
+.rule{border:1px solid var(--line);border-radius:4px;padding:14px;display:grid;gap:10px}
+.rule .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rule label{font-size:13px;color:var(--soft);display:block}
+.rule label>*{margin-top:3px;color:var(--ink);font-size:15px}
+.rule .tools{display:flex;gap:16px;font-size:14px}
+#rules{display:grid;gap:12px}
+.fixed{background:var(--side);border:1px solid var(--line);border-radius:4px;padding:10px 12px;font-size:14px}
+dialog{border:1px solid var(--firm);border-radius:6px;padding:0;margin:auto;width:min(760px,94vw);max-height:86vh;color:var(--ink)}
+dialog::backdrop{background:rgb(24 32 38/.45)}
+dialog>div{padding:18px 22px;display:grid;gap:12px}
+dialog pre{font:14px/1.6 inherit;font-family:inherit;white-space:pre-wrap;overflow-wrap:anywhere;max-height:56vh;overflow-y:auto;border:1px solid var(--line);padding:12px;border-radius:4px}
+
+@media(max-width:1240px){
+  #inbox{grid-template-columns:300px minmax(0,1fr)}
+  #thread{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto}
+  #info{grid-column:1;grid-row:2;border:0;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:6px 28px;padding:10px 24px;font-size:14px;overflow:visible}
+  #info h2{display:none}#info dl{display:flex;flex-wrap:wrap;margin:0;gap:2px 20px}#info dl div{display:flex;gap:6px}
+  #info .btn{margin:0;min-height:32px}#info section{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+  #doc{grid-template-columns:minmax(0,1fr) 260px;gap:32px}
+}
+@media(max-width:860px){
+  body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
+  #side{grid-row:2;flex-direction:row;align-items:center;padding:6px 12px;gap:12px;border:0;border-bottom:1px solid var(--line);overflow:visible}
+  .brand span,#channels{display:none}
+  .brand{padding:0}
+  #side nav{display:flex;margin-left:auto}
+  #side nav a{padding:10px 9px;gap:6px}
+  .page{grid-row:3}
+  input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px;min-height:44px}
+  .btn{min-height:44px}
+  .rule label>*{font-size:16px}
+  .text{min-height:36px}
+  #inbox{display:flex;flex-direction:column}
+  #lists{flex:1;border:0}
+  #thread{display:none}
+  #inbox.chosen #lists{display:none}
+  #inbox.chosen #thread{display:grid;flex:1}
+  #info{padding:8px 16px}
+  #back{display:inline-flex}
+  #head{padding:10px 16px}#log{padding:0 16px 16px}#reply{padding:12px 16px}
+  .pagehead{padding:12px 16px}
+  #doc{grid-template-columns:minmax(0,1fr);padding:16px 16px 60px}
+  .section .title{flex-wrap:wrap}
+  .section .title input{flex:1 1 100%}
+  #flow{padding:0 16px 80px}
+  .group{grid-template-columns:minmax(0,1fr);padding:22px 0}
+  .rows>div{grid-template-columns:minmax(0,1fr);gap:6px}
+  .day{grid-template-columns:112px 1fr 16px 1fr}
+}
 </style>
 </head>
 <body>
-  <div class="top">
-    <div class="brand"><span class="dot"></span> Dockline</div>
-    <div style="display:flex;align-items:center;gap:14px">
-      <span class="biz" id="biz"></span>
-      <button class="refresh" onclick="load()">↻ Refresh</button>
+<p id="banner" role="status" hidden></p>
+<aside id="side">
+  <div class="brand"><b>Dockline</b><span id="biz" class="soft small"></span></div>
+  <nav aria-label="Main">
+    <a href="#inbox">Inbox <span id="count" class="need"></span></a>
+    <a href="#knowledge">Knowledge</a>
+    <a href="#workflow">Workflow</a>
+  </nav>
+  <ul id="channels" aria-label="Channel status"></ul>
+</aside>
+
+<main id="inbox" class="page">
+  <section id="lists" aria-label="Conversations">
+    <div class="top"><input id="find" type="search" placeholder="Search conversations" aria-label="Search conversations"></div>
+    <div class="tabs"><button id="t-need">Needs you</button><button id="t-all">All conversations</button></div>
+    <ul id="list"></ul>
+  </section>
+  <section id="thread" aria-label="Conversation">
+    <div class="empty" id="none"><h2>No conversation selected</h2><p>Choose one from the list to read it and reply.</p></div>
+    <div id="head" hidden>
+      <button class="btn" id="back">Back</button>
+      <h1 id="who"></h1>
+      <a class="btn" id="call">Call</a>
+      <button class="btn" id="done">Mark as done</button>
+    </div>
+    <aside id="info" aria-label="Details" hidden>
+      <section><h2>Assistant</h2><p id="mode"></p><button class="btn" id="toggle"></button></section>
+      <section><h2>Customer</h2><dl id="facts"></dl></section>
+    </aside>
+    <div id="log" role="log" tabindex="0" aria-label="Messages" hidden></div>
+    <form id="reply" hidden>
+      <div id="draftnote" hidden><span><b>Draft by the assistant.</b> Edit it if you like, then send.</span><button type="button" class="text" id="discard">Discard draft</button></div>
+      <textarea id="text" rows="2" maxlength="5000" aria-label="Your reply"></textarea>
+      <div class="bar"><span id="state" class="soft small"></span><button class="btn main" id="send">Send</button></div>
+      <p id="error" class="error" role="alert" hidden></p>
+    </form>
+  </section>
+</main>
+
+<main id="knowledge" class="page" hidden>
+  <div class="pagehead">
+    <div><h1>Knowledge</h1><p class="soft">The document your assistant answers from. Changes apply to its next reply.</p></div>
+    <div class="actions"><span id="docstate" class="soft small" role="status"></span><button class="btn" id="docundo">Discard changes</button><button class="btn main" id="docsave">Save</button></div>
+  </div>
+  <div id="doc">
+    <div>
+      <div id="sections"></div>
+      <textarea id="plain" aria-label="Whole document as plain text" hidden></textarea>
+      <p style="margin-top:16px;display:flex;gap:24px"><button class="text" id="add">Add a section</button><button class="text" id="view">Edit as plain text</button></p>
+    </div>
+    <div class="aside">
+      <section><h2>Test it</h2><p class="soft small">Ask as a customer. It uses what's on this page, saved or not, and nothing is sent.</p>
+        <form id="ask"><textarea id="question" rows="2" maxlength="2000" placeholder="How much is the beginner course?" aria-label="Test question"></textarea>
+          <select id="askas" aria-label="Channel"><option value="chat">As a website chat</option><option value="email">As an email</option><option value="sms">As a text</option></select>
+          <button class="btn" id="askgo">Ask</button></form>
+        <div id="answer" role="status" hidden></div></section>
+      <section id="gaps"><h2>To confirm</h2><p class="soft small">Lines marked CONFIRM are treated as unknown, so the assistant won't state them.</p><ul id="gaplist"></ul></section>
+      <section><h2>History</h2><ul id="versions"></ul></section>
+      <section><h2>Full instructions</h2><p class="soft small">This document sits inside a fixed set of rules, such as never inventing prices.</p><button class="text" id="full">Read everything the assistant is told</button></section>
     </div>
   </div>
-  <div class="stats" id="stats"></div>
-  <div class="wrap">
-    <div class="list" id="list"></div>
-    <div class="thread">
-      <div class="thead" id="thead" style="display:none"></div>
-      <div class="msgs" id="msgs"><div class="empty"><h3>Select a conversation</h3><p>Pick a thread on the left to read it.</p></div></div>
-    </div>
+</main>
+
+<main id="workflow" class="page" hidden>
+  <div class="pagehead">
+    <div><h1>Workflow</h1><p class="soft">What happens when a customer gets in touch.</p></div>
+    <div class="actions"><span id="flowstate" class="soft small" role="status"></span><button class="btn" id="flowundo">Discard changes</button><button class="btn main" id="flowsave">Save</button></div>
   </div>
+  <form id="flow">
+    <div class="group"><div><h2>Who answers</h2><p>Set each channel separately. A draft waits in your inbox until you approve it.</p></div>
+      <div class="fields"><div class="rows" id="modes"></div></div></div>
+    <div class="group"><div><h2>Working hours</h2><p>Have the assistant step back while you're available. Outside these hours it follows the settings above.</p></div>
+      <div class="fields">
+        <label class="block">While I'm working<select data-k="hours.during"><option value="same">Change nothing</option><option value="draft">Draft replies for me to approve</option><option value="leave">Leave messages for me</option></select></label>
+        <div id="hourbox" class="fields"><div id="days"></div><label class="block">Time zone<select data-k="hours.timezone" id="zone"></select></label></div>
+      </div></div>
+    <div class="group"><div><h2>Rules</h2><p>Handle certain messages differently. Rules are checked from the top and the first match wins, ahead of the settings above.</p></div>
+      <div class="fields"><div id="rules"></div><p><button type="button" class="btn" id="addrule">Add a rule</button></p></div></div>
+    <div class="group"><div><h2>How it writes</h2><p>Applies to every reply the assistant writes.</p></div>
+      <div class="fields">
+        <label class="block">Reply length for chats and texts<select data-k="length"><option value="short">Short, 1 to 3 sentences</option><option value="medium">Longer when it helps, up to 6 sentences</option></select></label>
+        <label class="block">Your instructions<span class="soft">Tone, phrases to use or avoid, or what to ask before sharing the booking link.</span><textarea data-k="instructions" rows="4" maxlength="4000"></textarea></label>
+        <label class="block">Message when a person needs to answer<span class="soft">Sent to website visitors whose message is waiting for you, and to anyone the assistant fails to answer. {business} becomes your business name.</span><textarea data-k="holding" rows="2" maxlength="500"></textarea></label>
+      </div></div>
+    <div class="group"><div><h2>When you step in</h2><p>Replying to a customer yourself pauses the assistant on that conversation.</p></div>
+      <div class="fields"><label class="block">The assistant takes over again<select data-k="resume_after_hours" data-number><option value="0">Only when I hand it back</option><option value="1">After 1 hour</option><option value="4">After 4 hours</option><option value="24">After 1 day</option><option value="72">After 3 days</option></select></label></div></div>
+    <div class="group"><div><h2>Phone calls</h2><p>Callers can always leave a voicemail.</p></div>
+      <div class="fields">
+        <label class="check"><input type="checkbox" data-k="ring_first"> Ring my phone before Dockline answers</label>
+        <label class="block">Greeting<textarea data-k="greeting" rows="2" maxlength="400"></textarea></label>
+        <div><h3>Text offer</h3><p class="soft small" style="margin-bottom:6px">Follows the greeting once texting is on. It's locked because it must match your Twilio campaign word for word.</p><p class="fixed" id="offer"></p></div>
+      </div></div>
+    <div class="group"><div><h2>Alerts</h2><p>Choose what you hear about by email, and by text once texting is on.</p></div>
+      <div class="fields"><div id="alerts"></div>
+        <label class="block">Send email alerts to<input type="email" data-k="alert_email" autocomplete="email"></label></div></div>
+  </form>
+</main>
+
+<dialog id="pop" aria-labelledby="poptitle"><div><h2 id="poptitle"></h2><pre id="popbody" tabindex="0"></pre><div class="actions" style="justify-content:flex-end"><button class="btn" id="popclose">Close</button><button class="btn main" id="popuse">Load into editor</button></div></div></dialog>
 
 <script>
-const CH = {sms:'b-sms', chat:'b-chat', email:'b-email', fb:'b-fb'};
-let threads = [], activeId = null;
-
-function fmtTime(iso){
-  if(!iso) return '';
-  const d = new Date(iso), now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  return sameDay ? d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})
-                 : d.toLocaleDateString([], {month:'short', day:'numeric'});
+const $ = id => document.getElementById(id);
+const CHANNEL = {sms: 'Phone', chat: 'Website chat', email: 'Email', fb: 'Messenger', lead: 'Sales enquiry'};
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
 }
-function esc(s){return (s||'').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
-
-async function load(){
-  const r = await fetch('/api/threads');
-  if(!r.ok){ document.getElementById('list').innerHTML = '<div class="empty">Could not load (auth?)</div>'; return; }
-  const data = await r.json();
-  renderStats(data.stats);
-  threads = data.threads;
-  renderList();
+async function api(path, body, method = 'POST') {
+  const r = await fetch(path, body === undefined ? {} : {
+    method, body: JSON.stringify(body),
+    headers: {'Content-Type': 'application/json', 'X-Dockline': 'dashboard'},
+  });
+  if (r.ok) return r.json();
+  let detail = (await r.json().catch(() => ({}))).detail;
+  if (Array.isArray(detail)) detail = detail[0].msg.replace(/^Value error, /, '');
+  throw new Error(detail || 'Something went wrong. Please try again.');
 }
-function renderStats(s){
-  const parts = [`<div class="stat"><div class="n">${s.total}</div><div class="l">Conversations</div></div>`,
-                 `<div class="stat"><div class="n">${s.new_today}</div><div class="l">New today</div></div>`];
-  for(const [ch,n] of Object.entries(s.by_channel||{})){
-    parts.push(`<div class="stat"><div class="n">${n}</div><div class="l">${ch}</div></div>`);
+function grow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
+function phone(n) {
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(n);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : n;
+}
+function when(iso, full) {
+  const d = new Date(iso), time = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  if (d.toDateString() === new Date().toDateString()) return time;
+  const day = d.toLocaleDateString([], {month: 'short', day: 'numeric'});
+  return full ? `${day}, ${time}` : day;
+}
+
+/* ---------- Pages ---------- */
+let down = false, lasts = true;
+function banner() {
+  $('banner').hidden = !down && lasts;
+  $('banner').className = down ? 'down' : '';
+  $('banner').textContent = down ? "Can't reach Dockline right now, so this page may be out of date. Trying again."
+    : 'Your hosting plan erases saved changes and conversations whenever the server restarts or sleeps. Add a disk in Render to keep them.';
+}
+function route() {
+  const page = ['knowledge', 'workflow'].find(p => location.hash === '#' + p) || 'inbox';
+  document.querySelectorAll('.page').forEach(p => p.hidden = p.id !== page);
+  document.querySelectorAll('#side nav a').forEach(a => a.toggleAttribute('aria-current', a.hash === '#' + page));
+  document.querySelectorAll(`#${page} textarea`).forEach(grow);
+}
+window.addEventListener('hashchange', route);
+
+/* ---------- Inbox ---------- */
+let threads = [], open = null, tab = null, shown = '', drafts = {}, loadedDraft = null;
+
+function name(t) {
+  if (t.display_name) return t.display_name;
+  return t.channel === 'chat' ? 'Website visitor ' + t.sender_id.slice(-4) : phone(t.sender_id);
+}
+// Notes are stored like "[Missed call received]", form messages like "[Website form from Ann] Hi".
+const plain = s => (s || '').replace(/^\(subject: (.*)\)\n/, '$1: ').replace(/^\[Website form from .*?\] ?/, '')
+  .replace(/^\[Voicemail transcript: /, '[').replace(/^\[([\s\S]*)\]$/, '$1');
+
+async function load() {
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+  try {
+    const d = await api(`/api/threads?today=${midnight.toISOString()}`);
+    threads = d.threads;
+    down = false;
+    const n = d.stats.needs_you;
+    if (tab === null) tab = n ? 'need' : 'all';
+    $('count').textContent = n || '';
+    document.title = (n ? `(${n}) ` : '') + 'Dockline Dashboard';
+    drawList();
+  } catch (e) { down = true; }
+  banner();
+}
+
+function drawList() {
+  $('t-need').setAttribute('aria-pressed', tab === 'need');
+  $('t-all').setAttribute('aria-pressed', tab !== 'need');
+  const q = $('find').value.trim().toLowerCase(), digits = q.replace(/\D/g, '');
+  const rows = threads.filter(t => (q || tab !== 'need' || t.needs_owner) && (!q ||
+    `${name(t)} ${t.sender_id} ${t.last_body || ''}`.toLowerCase().includes(q) ||
+    (digits.length > 2 && /^[\d\s()+.-]+$/.test(q) && t.sender_id.includes(digits))));
+  const focused = document.activeElement && document.activeElement.dataset.id;
+  $('list').replaceChildren(...rows.map(t => {
+    const by = {assistant: 'Assistant: ', owner: 'You: '}[t.last_role] || '';
+    const b = el('button', {className: 'item', onclick: () => show(t.id)},
+      el('span', {}, el('b', {textContent: name(t)}), el('time', {textContent: when(t.updated_at)})),
+      el('span', {className: 'snip', textContent: by + plain(t.last_body)}),
+      el('span', {}, el('span', {className: 'need', textContent: t.needs_owner || ''}),
+        el('span', {className: 'meta', textContent: CHANNEL[t.channel] || t.channel})));
+    b.dataset.id = t.id;
+    if (t.id === open) b.setAttribute('aria-current', 'true');
+    return el('li', {}, b);
+  }));
+  if (focused) document.querySelector(`[data-id="${focused}"]`)?.focus();
+  if (!rows.length) {
+    const [h, p] = q ? ['No matches', 'Try part of a name, phone number or email address.']
+      : tab === 'need' ? ['Nothing is waiting for you', 'Missed calls, voicemails, website forms and drafts to approve appear here.']
+      : ['No conversations yet', 'They appear here as customers get in touch.'];
+    $('list').append(el('li', {className: 'empty'}, el('h2', {textContent: h}), el('p', {textContent: p})));
   }
-  document.getElementById('stats').innerHTML = parts.join('');
 }
-function renderList(){
-  const el = document.getElementById('list');
-  if(!threads.length){ el.innerHTML = '<div class="empty"><h3>No conversations yet</h3><p>They’ll appear here as people reach out.</p></div>'; return; }
-  el.innerHTML = threads.map(t => {
-    const name = esc(t.display_name || t.sender_id);
-    const snip = (t.last_role==='assistant'?'You: ':t.last_role==='owner'?'You: ':'') + esc(t.last_body||'');
-    const flags = (t.ai_paused?'<span class="flag paused">paused</span>':'') + (t.opted_out?'<span class="flag opted">opted out</span>':'');
-    return `<div class="row ${t.id===activeId?'active':''}" onclick="openThread(${t.id})">
-      <div class="r1"><span class="who">${name}</span><span class="time">${fmtTime(t.updated_at)}</span></div>
-      <div class="r1" style="margin-top:5px"><span class="badge ${CH[t.channel]||'b-chat'}">${t.channel}</span>${flags}
-        <span class="snip" style="flex:1">${snip}</span></div>
-    </div>`;
-  }).join('');
+
+function message(m) {
+  const at = el('span', {textContent: when(m.created_at, true)});
+  const voicemail = /^\[Voicemail transcript: ([\s\S]*)\]$/.exec(m.body);
+  if (m.role === 'system' && !voicemail) {
+    const text = el('span');
+    plain(m.body).replace(/\+1\d{10}/, phone).split(/(https:\/\/\S+)/).forEach(part => text.append(part.startsWith('https://')
+      ? el('a', {textContent: 'Listen', href: part, target: '_blank', rel: 'noopener noreferrer'}) : part));
+    return el('div', {className: 'event'}, text, at);
+  }
+  let body = voicemail ? voicemail[1] : m.body, title = voicemail ? 'Voicemail' : '';
+  const subject = /^\(subject: (.*)\)\n/.exec(body), form = /^\[Website form from .*?\] ?/.exec(body);
+  if (subject) { title = subject[1]; body = body.slice(subject[0].length); }
+  if (form) { title = 'Website form'; body = body.slice(form[0].length) || '(no question)'; }
+  const by = {assistant: 'Assistant', owner: 'You'}[m.role] || $('who').textContent;
+  const box = el('article', {className: 'msg' + (m.role === 'assistant' ? ' auto' : '')},
+    el('header', {}, el('b', {textContent: by}), at));
+  if (title) box.append(el('p', {className: 'subject', textContent: title}));
+  box.append(el('p', {textContent: body}));
+  return box;
 }
-async function openThread(id){
-  activeId = id; renderList();
-  const t = threads.find(x=>x.id===id);
-  const thead = document.getElementById('thead');
-  thead.style.display = 'flex';
-  thead.innerHTML = `<span class="badge ${CH[t.channel]||'b-chat'}">${t.channel}</span>
-    <span class="who">${esc(t.display_name||t.sender_id)}</span>
-    <span class="time" style="margin-left:auto">${t.msg_count} messages</span>`;
-  const r = await fetch('/api/threads/'+id);
-  const data = await r.json();
-  const m = document.getElementById('msgs');
-  if(!data.messages.length){ m.innerHTML='<div class="empty">No messages.</div>'; return; }
-  m.innerHTML = data.messages.map(msg => {
-    if(msg.role==='system') return `<div class="msg m-system">${esc(msg.body)}</div>`;
-    return `<div class="msg m-${msg.role}"><div class="mrole">${msg.role}</div>${esc(msg.body)}<div class="mtime">${fmtTime(msg.created_at)}</div></div>`;
-  }).join('');
-  m.scrollTop = m.scrollHeight;
+
+function show(id) {
+  if (open) drafts[open] = $('text').value;
+  open = id; shown = ''; loadedDraft = null;
+  $('text').value = drafts[id] || '';
+  $('error').hidden = true;
+  $('log').replaceChildren();
+  $('inbox').classList.add('chosen');
+  drawList(); refresh();
 }
-fetch('/').then(r=>r.json()).then(d=>{document.getElementById('biz').textContent = d.business||'';});
-load();
-setInterval(load, 30000); // light auto-refresh
+
+async function refresh() {
+  const id = open;
+  if (!id) return;
+  let d;
+  try { d = await api('/api/threads/' + id); }
+  catch (e) { if (id === open) fail(e.message); return; }
+  if (id !== open) return;
+  const t = d.thread, key = JSON.stringify(d);
+  if (key === shown) return;
+  shown = key;
+  $('none').hidden = true;
+  ['head', 'log', 'reply', 'info'].forEach(x => $(x).hidden = false);
+  $('who').textContent = name(t);
+  const left = d.messages.map(m => /^\[Phone: (.*)\]$/.exec(m.body)).filter(Boolean).pop();
+  const number = t.channel === 'sms' ? t.sender_id : left ? left[1] : '';
+  $('call').hidden = !number;
+  $('call').href = 'tel:' + number.replace(/[^\d+]/g, '');
+  $('done').hidden = !t.needs_owner;
+  const facts = [['Channel', CHANNEL[t.channel] || t.channel], ['Phone', phone(number)],
+    ['Email', t.channel === 'email' ? t.sender_id : ''], ['First contact', when(t.created_at, true)]];
+  $('facts').replaceChildren(...facts.filter(f => f[1]).map(([k, v]) =>
+    el('div', {}, el('dt', {textContent: k}), el('dd', {textContent: v}))));
+  const log = $('log'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80, first = !log.childElementCount;
+  log.replaceChildren(...d.messages.map(message));
+  if (first || atEnd) log.scrollTop = log.scrollHeight;
+
+  const blocked = d.no_reply_reason;
+  $('text').hidden = $('send').hidden = !!blocked;
+  $('state').textContent = blocked || (t.ai_paused || t.draft ? '' : 'Sending a reply pauses the assistant on this conversation.');
+  $('mode').textContent = t.opted_out ? 'This person opted out.' : t.ai_paused ? 'Paused on this conversation.' : 'Following your workflow.';
+  $('toggle').hidden = !!t.opted_out;
+  $('toggle').textContent = t.ai_paused ? 'Hand back to assistant' : 'Pause assistant';
+  $('toggle').dataset.pause = t.ai_paused ? '' : '1';
+  $('text').placeholder = {email: 'Write an email', sms: 'Write a text'}[t.channel] || 'Write a reply';
+  // Fill in a new draft, but never over something the owner has typed.
+  const box = $('text');
+  if (t.draft && t.draft !== loadedDraft && (!box.value.trim() || box.value === loadedDraft)) box.value = t.draft;
+  if (!t.draft && loadedDraft !== null && box.value === loadedDraft) box.value = '';
+  loadedDraft = t.draft;
+  $('draftnote').hidden = !t.draft || !!blocked;
+  grow(box);
+}
+
+function fail(text) { $('error').textContent = text; $('error').hidden = false; }
+async function act(button, path, body) {
+  const id = open;
+  button.disabled = true;
+  $('error').hidden = true;
+  let ok = true;
+  try { await api(`/api/threads/${id}/${path}`, body); }
+  catch (e) { ok = false; if (id === open) fail(e.message); }
+  button.disabled = false;
+  if (ok && path === 'reply') { drafts[id] = ''; if (id === open) { $('text').value = ''; grow($('text')); } }
+  await Promise.all([load(), refresh()]);
+  return ok;
+}
+$('reply').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('text').value.trim();
+  if (!text || $('send').disabled) return;
+  $('send').textContent = 'Sending';
+  $('text').readOnly = true;
+  if (await act($('send'), 'reply', {text})) $('log').scrollTop = $('log').scrollHeight;
+  $('send').textContent = 'Send';
+  $('text').readOnly = false;
+};
+$('toggle').onclick = e => act(e.target, 'assistant', {paused: !!e.target.dataset.pause});
+$('done').onclick = e => act(e.target, 'done', {});
+$('discard').onclick = e => { $('text').value = loadedDraft; act(e.target, 'discard-draft', {}); };
+$('text').oninput = e => grow(e.target);
+$('text').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('reply').requestSubmit(); };
+$('find').oninput = drawList;
+$('t-need').onclick = () => { tab = 'need'; drawList(); };
+$('t-all').onclick = () => { tab = 'all'; drawList(); };
+$('back').onclick = () => $('inbox').classList.remove('chosen');
+
+/* ---------- Knowledge ---------- */
+let saved = '', original = '', versions = [], parts = [], asText = false;
+
+// The document is split at "## " headings. Joining the parts gives back the same text.
+function split(text) {
+  return text.split(/^(?=## )/m).map(chunk => {
+    const m = /^## (.*)\n?([\s\S]*)$/.exec(chunk);
+    const body = m ? m[2] : chunk, tail = /\n*$/.exec(body)[0];
+    return {title: m ? m[1] : null, body: body.slice(0, body.length - tail.length), tail};
+  });
+}
+function current() {
+  if (asText) return $('plain').value;
+  return parts.map((p, i) => (p.title === null ? '' : `## ${p.title}\n`) + p.body +
+    (i < parts.length - 1 && !p.tail ? '\n\n' : p.tail)).join('');
+}
+function drawSections() {
+  $('sections').replaceChildren(...parts.map((p, i) => {
+    const intro = p.title === null;
+    const body = el('textarea', {value: p.body, rows: 1, maxLength: 60000,
+      oninput: e => { p.body = e.target.value; grow(e.target); docChanged(); }});
+    body.setAttribute('aria-label', intro ? 'Introduction' : p.title + ' text');
+    const box = el('section', {className: 'section'});
+    if (intro) box.append(el('h2', {textContent: 'Introduction'}));
+    else {
+      const title = el('input', {value: p.title, maxLength: 120, placeholder: 'Section title',
+        oninput: e => { p.title = e.target.value.replace(/\n/g, ' '); docChanged(); }});
+      title.setAttribute('aria-label', 'Section title');
+      const move = by => () => { parts.splice(i + by, 0, parts.splice(i, 1)[0]); drawSections(); docChanged(); };
+      const first = parts[0].title === null ? 1 : 0;
+      box.append(el('div', {className: 'title'}, title, el('div', {className: 'tools'},
+        el('button', {className: 'text', textContent: 'Up', disabled: i <= first, onclick: move(-1)}),
+        el('button', {className: 'text', textContent: 'Down', disabled: i === parts.length - 1, onclick: move(1)}),
+        el('button', {className: 'text', textContent: 'Remove', onclick: () => { parts.splice(i, 1); drawSections(); docChanged(); }}))));
+    }
+    box.append(body);
+    return box;
+  }));
+  $('sections').querySelectorAll('textarea').forEach(grow);
+}
+function setDoc(text) {
+  parts = split(text);
+  $('plain').value = text;
+  drawSections(); grow($('plain')); docChanged();
+}
+function docChanged() {
+  const text = current(), dirty = text !== saved;
+  $('docsave').disabled = $('docundo').disabled = !dirty;
+  $('docstate').className = 'soft small';
+  $('docstate').textContent = dirty ? 'Unsaved changes' : versions.length ? 'Saved ' + when(versions[0].created_at, true) : '';
+  const gaps = text.split('\n').filter(l => l.includes('CONFIRM') && !l.startsWith('>'));
+  $('gaps').hidden = !gaps.length;
+  $('gaplist').replaceChildren(...gaps.map(l => el('li', {}, el('button', {
+    className: 'text', textContent: l.replace(/^- /, '').replace(/\(?CONFIRM[:.]?/, '').replace(/\)\.?$/, '').trim(), title: l, onclick: () => jump(l)}))));
+}
+function jump(line) {
+  const box = [...document.querySelectorAll(asText ? '#plain' : '#sections textarea')].find(t => t.value.includes(line));
+  if (!box) return;
+  const at = box.value.indexOf(line);
+  box.focus();
+  box.setSelectionRange(at, at + line.length);
+  box.scrollIntoView({block: 'center'});
+}
+function drawVersions() {
+  const rows = versions.map((v, i) => ({label: when(v.created_at, true) + (i ? '' : ' (in use)'), body: v.body}));
+  rows.push({label: 'Original' + (versions.length ? '' : ' (in use)'), body: original});
+  $('versions').replaceChildren(...rows.map(r => el('li', {}, el('button', {className: 'text', textContent: r.label,
+    onclick: () => popup('Version: ' + r.label, r.body, true)}))));
+}
+function popup(title, body, usable) {
+  $('poptitle').textContent = title; $('popbody').textContent = body; $('popuse').hidden = !usable;
+  $('pop').showModal();
+  $('popbody').scrollTop = 0;
+}
+$('popclose').onclick = () => $('pop').close();
+$('popuse').onclick = () => { setDoc($('popbody').textContent); $('pop').close(); };
+$('plain').oninput = e => { grow(e.target); docChanged(); };
+$('view').onclick = () => {
+  const text = current();
+  asText = !asText;
+  $('plain').hidden = !asText; $('sections').hidden = $('add').hidden = asText;
+  $('view').textContent = asText ? 'Edit by section' : 'Edit as plain text';
+  setDoc(text);
+};
+$('add').onclick = () => {
+  parts.push({title: 'New section', body: '', tail: '\n'});
+  drawSections(); docChanged();
+  const t = $('sections').lastChild.querySelector('input'); t.focus(); t.select();
+};
+$('docundo').onclick = () => setDoc(saved);
+$('docsave').onclick = async () => {
+  const text = current();
+  $('docsave').disabled = true;
+  try { versions = (await api('/api/document', {body: text}, 'PUT')).versions; saved = text; drawVersions(); docChanged(); }
+  catch (e) { docChanged(); $('docstate').className = 'error small'; $('docstate').textContent = e.message; }
+};
+$('ask').onsubmit = async e => {
+  e.preventDefault();
+  const question = $('question').value.trim(), out = $('answer');
+  if (!question) return $('question').focus();
+  $('askgo').disabled = true; $('askgo').textContent = 'Asking';
+  try {
+    const d = await api('/api/test', {question, channel: $('askas').value, document: current()});
+    out.replaceChildren(d.reply);
+    if (d.handed_off) out.append(el('p', {className: 'need', style: 'margin-top:6px;white-space:normal', textContent: 'This would also go to your inbox to follow up.'}));
+  } catch (err) { out.replaceChildren(el('span', {className: 'error', textContent: err.message})); }
+  out.hidden = false;
+  $('askgo').disabled = false; $('askgo').textContent = 'Ask';
+};
+$('question').oninput = e => grow(e.target);
+$('full').onclick = async () => {
+  try { popup('Everything the assistant is told', (await api('/api/instructions?channel=' + $('askas').value)).text, false); }
+  catch (e) { popup('Everything the assistant is told', e.message, false); }
+};
+
+/* ---------- Workflow ---------- */
+let flow = null, flowSaved = '';
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const ZONES = {'America/New_York': 'Eastern', 'America/Chicago': 'Central', 'America/Denver': 'Mountain', 'America/Phoenix': 'Arizona', 'America/Los_Angeles': 'Pacific', 'America/Anchorage': 'Alaska', 'Pacific/Honolulu': 'Hawaii'};
+const ALERTS = {missed_call: 'Missed calls', voicemail: 'Voicemails', form: 'Website forms', handoff: 'The assistant promised you would follow up', draft: 'A draft is ready to approve', waiting: 'A new message is waiting for you'};
+const at = path => path.split('.').reduce((o, k) => o[k], flow);
+function put(path, value) {
+  const keys = path.split('.'), last = keys.pop();
+  keys.reduce((o, k) => o[k], flow)[last] = value;
+  flowChanged();
+}
+function choose(options, value, onchange, label) {
+  const s = el('select', {onchange: e => onchange(e.target.value)},
+    ...Object.entries(options).map(([v, t]) => el('option', {value: v, textContent: t})));
+  s.value = value;
+  if (label) s.setAttribute('aria-label', label);
+  return s;
+}
+function flowChanged() {
+  const dirty = JSON.stringify(flow) !== flowSaved;
+  $('flowsave').disabled = $('flowundo').disabled = !dirty;
+  $('flowstate').className = 'soft small';
+  $('flowstate').textContent = dirty ? 'Unsaved changes' : '';
+  $('hourbox').hidden = flow.hours.during === 'same';
+}
+function drawRules() {
+  $('rules').replaceChildren(...flow.rules.map((r, i) => {
+    const set = k => v => { r[k] = v; flowChanged(); };
+    const field = (label, input) => el('label', {}, label, input);
+    const box = el('div', {className: 'rule'},
+      field('If a message contains any of these words, separated by commas',
+        el('input', {value: r.words, maxLength: 300, placeholder: 'refund, complaint, injury', oninput: e => set('words')(e.target.value)})),
+      el('div', {className: 'pair'},
+        field('On', choose({any: 'Any channel', chat: 'Website chat', email: 'Email', sms: 'Texts'}, r.channel, set('channel'))),
+        field('Then', choose({leave: 'Leave it for me', draft: 'Draft a reply for me', reply: 'Send this reply'}, r.action, v => { set('action')(v); drawRules(); }))));
+    if (r.action === 'reply') box.append(field('Reply to send', el('textarea', {value: r.reply, rows: 2, maxLength: 2000, oninput: e => { set('reply')(e.target.value); grow(e.target); }})));
+    const move = by => () => { flow.rules.splice(i + by, 0, flow.rules.splice(i, 1)[0]); drawRules(); flowChanged(); };
+    box.append(el('div', {className: 'tools'},
+      el('button', {type: 'button', className: 'text', textContent: 'Up', disabled: !i, onclick: move(-1)}),
+      el('button', {type: 'button', className: 'text', textContent: 'Down', disabled: i === flow.rules.length - 1, onclick: move(1)}),
+      el('button', {type: 'button', className: 'text', textContent: 'Remove', onclick: () => { flow.rules.splice(i, 1); drawRules(); flowChanged(); }})));
+    return box;
+  }));
+  $('rules').hidden = !flow.rules.length;
+  $('rules').querySelectorAll('textarea').forEach(grow);
+}
+function drawFlow() {
+  $('modes').replaceChildren(...[['chat', 'Website chat', ''], ['email', 'Email', ''], ['sms', 'Texts', 'Starts once your Twilio campaign is approved']].map(([k, label, note]) =>
+    el('div', {}, el('span', {}, el('b', {textContent: label, style: 'font-weight:500'}), el('span', {className: 'soft', textContent: note})),
+      choose({answer: 'Assistant answers', draft: 'Assistant drafts, I approve', leave: 'I answer'}, flow.channels[k], v => put('channels.' + k, v), label))));
+  $('days').replaceChildren(...flow.hours.days.map((d, i) => {
+    const time = k => { const t = el('input', {type: 'time', value: d[k], hidden: !d.open, onchange: e => { if (e.target.value) { d[k] = e.target.value; flowChanged(); } }});
+      t.setAttribute('aria-label', `${DAYS[i]} ${k === 'start' ? 'opening' : 'closing'} time`); return t; };
+    return el('div', {className: 'day'}, el('label', {className: 'check'},
+      el('input', {type: 'checkbox', checked: d.open, onchange: e => { d.open = e.target.checked; drawFlow(); }}), DAYS[i]),
+      time('start'), el('span', {className: 'soft', textContent: 'to', hidden: !d.open}), time('end'));
+  }));
+  $('zone').replaceChildren(...Object.entries({...(ZONES[flow.hours.timezone] ? {} : {[flow.hours.timezone]: flow.hours.timezone}), ...ZONES}).map(([v, t]) => el('option', {value: v, textContent: t})));
+  $('alerts').replaceChildren(...Object.entries(ALERTS).map(([k, label]) => el('label', {className: 'check'},
+    el('input', {type: 'checkbox', checked: flow.alerts[k], onchange: e => put('alerts.' + k, e.target.checked)}), label)));
+  document.querySelectorAll('[data-k]').forEach(f => {
+    const box = f.type === 'checkbox';
+    if (box) f.checked = at(f.dataset.k); else f.value = at(f.dataset.k);
+    f.oninput = () => { put(f.dataset.k, box ? f.checked : 'number' in f.dataset ? +f.value : f.value); if (f.tagName === 'TEXTAREA') grow(f); };
+  });
+  drawRules(); flowChanged();
+  document.querySelectorAll('#flow textarea').forEach(grow);
+}
+$('flow').onsubmit = e => e.preventDefault();
+$('addrule').onclick = () => {
+  flow.rules.push({words: '', channel: 'any', action: 'leave', reply: ''});
+  drawRules(); flowChanged();
+  $('rules').lastChild.querySelector('input').focus();
+};
+$('flowundo').onclick = () => { flow = JSON.parse(flowSaved); drawFlow(); };
+$('flowsave').onclick = async () => {
+  $('flowsave').disabled = true;
+  try {
+    flow = (await api('/api/workflow', flow, 'PUT')).workflow;
+    flowSaved = JSON.stringify(flow);
+    drawFlow();
+    $('flowstate').textContent = 'Saved';
+  } catch (e) { flowChanged(); $('flowstate').className = 'error small'; $('flowstate').textContent = e.message; }
+};
+window.addEventListener('beforeunload', e => {
+  if ((flow && JSON.stringify(flow) !== flowSaved) || (saved && current() !== saved)) e.preventDefault();
+});
+
+/* ---------- Start ---------- */
+async function start() {
+  try {
+    const d = await api('/api/assistant');
+    ({original, versions} = d);
+    saved = d.document; flow = d.workflow; flowSaved = JSON.stringify(flow); lasts = d.storage_lasts;
+    $('biz').textContent = d.business;
+    $('offer').textContent = d.text_offer;
+    document.querySelector('[data-k=alert_email]').placeholder = d.default_alert_email;
+    setDoc(saved); drawVersions(); drawFlow(); banner(); route();
+  } catch (e) { setTimeout(start, 5000); }
+}
+fetch('/').then(r => r.json()).then(d => {
+  const c = d.channels || {};
+  $('channels').append(...[['Calls', c.sms_voice], ['Texts', c.texting], ['Email', c.email_inbound_poll], ['Website chat', c.chat]].map(([label, v]) =>
+    el('li', {title: v || ''}, label, el('span', {className: 'soft', textContent: /^on|^starting/.test(v || '') ? 'On' : /^error/.test(v || '') ? 'Problem' : 'Off'}))));
+}).catch(() => {});
+route(); load(); start();
+setInterval(() => { if (!document.hidden) { load(); refresh(); } }, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); refresh(); } });
+document.fonts?.ready.then(route);
 </script>
 </body>
 </html>

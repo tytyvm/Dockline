@@ -1,10 +1,12 @@
 """The AI brain: takes a conversation history and produces the next SMS reply."""
 
 import logging
+import re
+import threading
 
 import anthropic
 
-from app import config, database, prompts
+from app import config, database, prompts, sms, workflow
 
 logger = logging.getLogger(__name__)
 
@@ -28,11 +30,23 @@ def _get_client():
     return _client
 
 
+# The model adds this to a reply that hands the customer to the owner. It is removed
+# before sending and puts the conversation on the dashboard's "Needs you" list.
+_HANDOFF = "[OWNER]"
+HANDOFF_REASON = "Assistant promised you'd follow up"
+_HANDOFF_RULE = f"""
+
+## Telling the owner
+Whenever your reply says the owner or instructor will follow up, call or confirm something, \
+put {_HANDOFF} alone on the last line. The customer never sees it. Otherwise never write it."""
+
+
 def is_configured() -> bool:
     return bool(config.ANTHROPIC_API_KEY)
 
 
-def _load_knowledge() -> str:
+def original_document() -> str:
+    """The document this business was set up with, before any edits on the dashboard."""
     try:
         with open(config.KNOWLEDGE_FILE, "r", encoding="utf-8") as f:
             return f.read()
@@ -41,8 +55,60 @@ def _load_knowledge() -> str:
         return "(No business knowledge available — escalate all questions to the owner.)"
 
 
-def generate_reply(sender_id: str, channel: str = "sms") -> str | None:
-    """Generate the assistant's next reply for this customer's thread.
+def current_document() -> str:
+    return database.latest_document() or original_document()
+
+
+def instructions(channel: str, document: str | None = None, voicemail_text: str | None = None) -> str:
+    """Everything the assistant is told before it reads the conversation."""
+    return prompts.build_system_prompt(
+        knowledge=document or current_document(), voicemail_text=voicemail_text, channel=channel,
+    ) + workflow.prompt_rules() + _HANDOFF_RULE
+
+
+def _ask(client, system: str, messages: list[dict], channel: str) -> tuple[str, bool]:
+    """Returns the reply and whether it hands the customer to the owner."""
+    response = client.messages.create(
+        model=config.CLAUDE_MODEL,
+        max_tokens=600 if channel == "email" else 300,
+        system=system,
+        messages=messages,
+    )
+    text = "".join(block.text for block in response.content if block.type == "text").strip()
+    reply = re.sub(r"\s*\[OWNER\]", "", text, flags=re.IGNORECASE).strip()
+    return reply, reply != text
+
+
+def try_out(question: str, channel: str, document: str) -> tuple[str, bool] | None:
+    """Answer a test question from the dashboard. Nothing is saved or sent."""
+    client = _get_client()
+    if client is None:
+        return None
+    try:
+        return _ask(client, instructions(channel, document),
+                    [{"role": "user", "content": question}], channel)
+    except Exception:
+        logger.exception("Test question failed")
+        return None
+
+
+def _in_background(task, *args) -> None:
+    threading.Thread(target=task, args=args, daemon=True).start()
+
+
+def _hand_off(sender_id: str, channel: str, already: bool, reply: str) -> None:
+    database.set_needs_owner(sender_id, HANDOFF_REASON, channel=channel)
+    if not already:
+        # A website visitor is waiting for the reply, so don't make them wait for this email.
+        _in_background(sms.alert_owner, f"{sender_id} needs you" if channel != "chat"
+                       else "A website visitor needs you",
+                       f"The assistant said you would follow up.\n\nIts reply: {reply}\n\n"
+                       f"Conversation: {config.PUBLIC_BASE_URL}/dashboard", "handoff")
+
+
+def generate_reply(sender_id: str, channel: str = "sms", flag: bool = True) -> str | None:
+    """Generate the assistant's next reply for this customer's thread. With flag off, a
+    handoff isn't reported, because the owner is about to read the reply anyway.
 
     Returns None if generation fails (caller decides the fallback behavior).
     """
@@ -84,21 +150,12 @@ def generate_reply(sender_id: str, channel: str = "sms") -> str | None:
         merged.append({"role": "user", "content": "[The customer left the voicemail quoted above. "
                                                   "Write the next text to them about it.]"})
 
-    system_prompt = prompts.build_system_prompt(
-        knowledge=_load_knowledge(),
-        voicemail_text=convo["voicemail_text"],
-        channel=channel,
-    )
-
     try:
-        response = client.messages.create(
-            model=config.CLAUDE_MODEL,
-            max_tokens=600 if channel == "email" else 300,
-            system=system_prompt,
-            messages=merged,
-        )
-        text = "".join(block.text for block in response.content if block.type == "text").strip()
-        return text or None
+        reply, handed_off = _ask(client, instructions(channel, voicemail_text=convo["voicemail_text"]),
+                                 merged, channel)
     except Exception:
         logger.exception("Claude API call failed for %s:%s", channel, sender_id)
         return None
+    if handed_off and flag:
+        _hand_off(sender_id, channel, convo["needs_owner"] == HANDOFF_REASON, reply)
+    return reply or None

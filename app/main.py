@@ -18,20 +18,23 @@ OWNER COMMANDS (texted from OWNER_PHONE_NUMBER to the Twilio number):
 
 import asyncio
 import logging
+import os
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from twilio.request_validator import RequestValidator
 from twilio.twiml.voice_response import VoiceResponse
 from twilio.twiml.messaging_response import MessagingResponse
 
-from app import ai, config, database, sms, email_channel, email_poller
+from app import ai, config, database, sms, email_channel, email_poller, workflow
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -137,14 +140,28 @@ def handle_inbound(channel: str, sender_id: str, body: str,
 
     database.add_message(sender_id, "customer", body, channel=channel)
 
-    if convo["ai_paused"]:
+    if workflow.is_paused(convo):
+        database.set_needs_owner(sender_id, "New message for you", channel=channel)
         alert = (f"New {channel} message from {sender_id}",
-                 f"💬 {channel}:{sender_id} (AI paused): \"{body[:280]}\"")
-        if background is not None:
-            background.add_task(sms.alert_owner, *alert)
-        else:
-            sms.alert_owner(*alert)
+                 f"💬 {channel}:{sender_id} (AI paused): \"{body[:280]}\"", "waiting")
+        _run(background, sms.alert_owner, *alert)
         return None
+
+    action, set_reply = workflow.decide(channel, body)
+    if action == "leave":
+        database.set_needs_owner(sender_id, "Left for you", channel=channel)
+        _run(background, sms.alert_owner, f"New {channel} message for you",
+             f"💬 {sender_id}: \"{body[:280]}\"\n\nYour workflow leaves this one for you.", "waiting")
+        return None
+    if action == "draft":
+        _run(background, email_poller.draft_reply, channel, sender_id)
+        return None
+    if action == "reply" and channel != "chat":
+        _run(background, send_reply, channel, sender_id, set_reply)
+        return None
+    if action == "reply":
+        database.add_message(sender_id, "assistant", set_reply, channel=channel)
+        return set_reply
 
     if channel == "chat":
         # Synchronous: the browser is waiting on this HTTP response.
@@ -159,18 +176,61 @@ def handle_inbound(channel: str, sender_id: str, body: str,
     return None
 
 
+def _run(background: BackgroundTasks | None, task, *args) -> None:
+    """Do slow work after the response is sent, where the caller allows it."""
+    if background is not None:
+        background.add_task(task, *args)
+    else:
+        task(*args)
+
+
 def send_ai_reply(channel: str, sender_id: str) -> None:
     """Background worker for async channels: generate and dispatch a reply."""
     reply = ai.generate_reply(sender_id, channel=channel)
     if reply:
         send_reply(channel, sender_id, reply)
     else:
-        send_reply(
-            channel, sender_id,
-            f"Thanks for reaching out to {config.BUSINESS_NAME}! The owner will get back to you shortly.",
-        )
+        database.set_needs_owner(sender_id, "Assistant couldn't answer", channel=channel)
+        send_reply(channel, sender_id, workflow.holding_message())
         sms.alert_owner(f"Please reply to {sender_id}",
                         f"⚠️ AI failed to reply to {channel}:{sender_id} — please follow up manually.")
+
+
+def send_owner_reply(convo: dict, text: str) -> bool:
+    """Send what the owner typed on the dashboard, and record it as theirs."""
+    channel, recipient = convo["channel"], convo["sender_id"]
+    if channel == "sms":
+        return sms.send_sms(recipient, text, record_as="owner")
+    if channel == "email":
+        subject = convo["email_subject"]
+        if subject and not subject.lower().startswith("re:"):
+            subject = f"Re: {subject}"
+        if not email_channel.send_email(recipient, text, subject=subject or None,
+                                        in_reply_to=convo["email_message_id"]):
+            return False
+    # On chat, the visitor's widget picks it up from /chat/updates.
+    database.add_message(recipient, "owner", text, channel=channel)
+    return True
+
+
+def why_no_reply(convo: dict) -> str | None:
+    """Why the owner can't answer this conversation from the dashboard, or None if they can."""
+    channel = convo["channel"]
+    if convo["opted_out"]:
+        return "This person opted out of messages."
+    if channel == "email":
+        return None if email_channel.is_configured() else "Email isn't set up yet."
+    if channel == "sms":
+        if not config.TEXTING_LIVE:
+            return "Texting isn't switched on yet, so please call them back."
+        if not database.may_text(convo["sender_id"]):
+            return "They haven't agreed to texts, so please call them back."
+        return None
+    if channel == "chat":
+        return None if convo["chat_seen_at"] else (
+            "This visitor's chat window can't receive replies from you. "
+            "It needs the latest chat widget on your website.")
+    return "Replies aren't available for this channel yet."
 
 
 def send_reply(channel: str, recipient: str, text: str, record: bool = True) -> bool:
@@ -201,20 +261,29 @@ def send_reply(channel: str, recipient: str, text: str, record: bool = True) -> 
 # ===========================================================================
 
 @app.post("/chat")
-async def inbound_chat(request: Request) -> dict:
-    fallback = f"Thanks for reaching out to {config.BUSINESS_NAME}! We'll follow up with you shortly."
+async def inbound_chat(request: Request, background: BackgroundTasks) -> dict:
+    fallback = workflow.holding_message()
     try:
         data = await request.json()
         session_id = (data.get("session_id") or "").strip()
         body = (data.get("message") or "").strip()
         if not session_id or not body:
             return {"reply": ""}
-        reply = handle_inbound("chat", session_id, body)
+        # Off the event loop, because the AI takes seconds and other requests must not wait.
+        reply = await asyncio.to_thread(handle_inbound, "chat", session_id, body, None, background)
+        if reply is None and data.get("live") and database.owner_chat_messages(session_id, 0):
+            return {"reply": ""}  # the owner is answering this chat themselves
         return {"reply": reply or fallback}
     except Exception:
         # A failure in one channel must never 500 the widget — degrade gracefully.
         logger.exception("Chat handler error")
         return {"reply": fallback}
+
+
+@app.get("/chat/updates")
+def chat_updates(session_id: str, after: int = 0) -> dict:
+    """The chat widget asks here for messages the owner typed on the dashboard."""
+    return {"messages": database.owner_chat_messages(session_id, after)}
 
 
 # ===========================================================================
@@ -243,7 +312,11 @@ async def contact(request: Request, background: BackgroundTasks) -> dict:
     if database.count_forms_today() >= config.CONTACT_DAILY_LIMIT:
         raise HTTPException(429, "Too many messages today")
 
+    database.get_or_create_conversation(email, channel="email", display_name=name or None)
+    if phone:
+        database.add_message(email, "system", f"[Phone: {number or phone}]", channel="email")
     database.add_message(email, "customer", f"{database.FORM_NOTE} {name}] {question}", channel="email")
+    database.set_needs_owner(email, "Website form", channel="email")
     background.add_task(handle_contact, name, email, number or phone, question, agreed)
     return {"ok": True}
 
@@ -264,6 +337,7 @@ def handle_contact(name: str, email: str, phone: str, question: str, agreed: boo
         f"✉️ {name or 'Someone'} filled in the website form.\n\nEmail: {email}\n"
         f"Phone: {phone or 'not given'}\nAgreed to texts: {'yes' if agreed else 'no'}\n\n"
         f"{question or '(no question)'}",
+        "form",
     )
 
 
@@ -320,7 +394,7 @@ async def voice(request: Request, background: BackgroundTasks) -> Response:
     caller = form.get("From", "")
     # ForwardedFrom means the call already rang the owner's phone, and ringing it
     # again could send the call round in circles.
-    if (config.RING_OWNER_FIRST and config.OWNER_PHONE_NUMBER
+    if (workflow.load().ring_first and config.OWNER_PHONE_NUMBER
             and caller != config.OWNER_PHONE_NUMBER and form.get("ForwardedFrom", "") in ("", form.get("To", ""))):
         vr = VoiceResponse()
         dial = vr.dial(
@@ -380,7 +454,7 @@ def _answer_missed_call(caller: str, background: BackgroundTasks) -> Response:
         background.add_task(handle_missed_call, caller)
 
     vr = VoiceResponse()
-    vr.say(f"You've reached {config.BUSINESS_NAME}. Sorry we missed you.", voice="Polly.Matthew")
+    vr.say(workflow.greeting(), voice="Polly.Matthew")
     if config.TEXTING_LIVE:
         # Texts are optional: only callers who press 1 get one. The campaign
         # registration (CAMPAIGN.md) quotes this, so change the two together.
@@ -450,8 +524,9 @@ def handle_missed_call(caller: str) -> None:
     subject = f"Missed call from {caller or 'a hidden number'}"
     if _is_us_number(caller):
         database.add_message(caller, "system", "[Missed call received]")
+        database.set_needs_owner(caller, "Missed call")
     sms.alert_owner(subject, f"📞 {subject}. You'll get another email if they ask for a text "
-                             "or leave a voicemail. Otherwise, please call them back.")
+                             "or leave a voicemail. Otherwise, please call them back.", "missed_call")
 
 
 def text_caller_back(caller: str) -> None:
@@ -493,15 +568,27 @@ def handle_voicemail(caller: str, text: str, recording_url: str) -> None:
     sms.alert_owner(
         f"Voicemail from {caller or 'a hidden number'}",
         f"🎙 Voicemail from {caller or 'a hidden number'}: {said}\n\nRecording: {recording_url}",
+        "voicemail",
     )
-    if not text or not _is_us_number(caller):
+    if not _is_us_number(caller):
+        return
+    database.set_needs_owner(caller, "Voicemail")
+    if recording_url:
+        database.add_message(caller, "system", f"[Voicemail recording: {recording_url}]")
+    if not text:
         return
     logger.info("Voicemail transcript from %s: %s", caller, text[:120])
     database.set_voicemail(caller, text)
     database.add_message(caller, "system", f"[Voicemail transcript: {text}]")
     convo = database.get_or_create_conversation(caller)
-    if config.TEXTING_LIVE and database.may_text(caller) and not convo["ai_paused"]:
-        send_ai_reply("sms", caller)
+    if config.TEXTING_LIVE and database.may_text(caller) and not workflow.is_paused(convo):
+        action, set_reply = workflow.decide("sms", text)
+        if action == "answer":
+            send_ai_reply("sms", caller)
+        elif action == "draft":
+            email_poller.draft_reply("sms", caller)
+        elif action == "reply":
+            send_reply("sms", caller, set_reply)
 
 
 # ===========================================================================
@@ -534,6 +621,8 @@ async def sms_status(request: Request, background: BackgroundTasks) -> Response:
         return Response(status_code=403)
     if form.get("MessageStatus") in ("failed", "undelivered"):
         to, code = form.get("To", ""), form.get("ErrorCode", "unknown")
+        if to != config.OWNER_PHONE_NUMBER:
+            database.set_needs_owner(to, "Text not delivered")
         logger.error("Text to %s was not delivered (Twilio error %s)", to, code)
         background.add_task(
             sms.alert_owner, f"Text to {to} was not delivered",
@@ -586,22 +675,153 @@ def handle_owner_command(body: str) -> None:
 
 
 # ===========================================================================
-# Owner dashboard (HTTP Basic auth) — view conversations across all channels
+# Owner dashboard (HTTP Basic auth) — read and answer conversations across all channels
 # ===========================================================================
 
 @app.get("/dashboard")
 def dashboard_page(_: str = Depends(_require_login)) -> FileResponse:
-    return FileResponse(Path(__file__).parent / "static" / "dashboard.html")
+    return FileResponse(Path(__file__).parent / "static" / "dashboard.html",
+                        headers={"X-Frame-Options": "DENY", "Cache-Control": "no-cache"})
 
 
 @app.get("/api/threads")
-def api_threads(_: str = Depends(_require_login)) -> dict:
-    return {"stats": database.dashboard_stats(), "threads": database.list_threads()}
+def api_threads(today: str = "", week: str = "", _: str = Depends(_require_login)) -> dict:
+    now = datetime.now(timezone.utc)
+    return {
+        "stats": database.dashboard_stats(today or now.strftime("%Y-%m-%d"),
+                                          week or (now - timedelta(days=7)).isoformat()),
+        "threads": database.list_threads(),
+    }
 
 
 @app.get("/api/threads/{conversation_id}")
 def api_thread(conversation_id: int, _: str = Depends(_require_login)) -> dict:
-    return {"messages": database.thread_messages(conversation_id)}
+    convo = _conversation(conversation_id)
+    return {"thread": convo, "messages": database.thread_messages(conversation_id),
+            "no_reply_reason": why_no_reply(convo)}
+
+
+def _conversation(conversation_id: int) -> dict:
+    convo = database.get_conversation(conversation_id)
+    if not convo:
+        raise HTTPException(404, "Conversation not found")
+    return convo
+
+
+def _require_dashboard(request: Request, _: str = Depends(_require_login)) -> None:
+    """Browsers attach the login to requests from any website, so changes also need a
+    header that another site can't add."""
+    if request.headers.get("x-dockline") != "dashboard":
+        raise HTTPException(403, "Open the dashboard to do this")
+
+
+class OwnerReply(BaseModel):
+    text: str = Field(max_length=5000)
+
+
+class Assistant(BaseModel):
+    paused: bool
+
+
+@app.post("/api/threads/{conversation_id}/reply", dependencies=[Depends(_require_dashboard)])
+def api_reply(conversation_id: int, reply: OwnerReply) -> dict:
+    convo, text = _conversation(conversation_id), reply.text.strip()
+    if not text:
+        raise HTTPException(422, "Write a message first.")
+    if reason := why_no_reply(convo):
+        raise HTTPException(409, reason)
+    # Approving a draft leaves the assistant working. Otherwise the owner takes over: pause
+    # first, so the assistant doesn't answer over them while this sends.
+    if not convo["draft"]:
+        database.set_paused(convo["sender_id"], True, channel=convo["channel"])
+    if not send_owner_reply(convo, text):
+        database.set_paused(convo["sender_id"], bool(convo["ai_paused"]), channel=convo["channel"])
+        raise HTTPException(502, "That didn't send. Your message is still here, so please try again.")
+    return {"ok": True}
+
+
+@app.post("/api/threads/{conversation_id}/assistant", dependencies=[Depends(_require_dashboard)])
+def api_assistant(conversation_id: int, assistant: Assistant) -> dict:
+    convo = _conversation(conversation_id)
+    database.set_paused(convo["sender_id"], assistant.paused, channel=convo["channel"])
+    return {"ok": True}
+
+
+@app.post("/api/threads/{conversation_id}/done", dependencies=[Depends(_require_dashboard)])
+def api_done(conversation_id: int) -> dict:
+    convo = _conversation(conversation_id)
+    database.set_needs_owner(convo["sender_id"], None, channel=convo["channel"])
+    database.set_draft(convo["sender_id"], None, channel=convo["channel"])
+    return {"ok": True}
+
+
+@app.post("/api/threads/{conversation_id}/discard-draft", dependencies=[Depends(_require_dashboard)])
+def api_discard_draft(conversation_id: int) -> dict:
+    convo = _conversation(conversation_id)
+    database.set_draft(convo["sender_id"], None, channel=convo["channel"])
+    return {"ok": True}
+
+
+# --- The assistant's document and workflow ---
+
+class Document(BaseModel):
+    body: str = Field(min_length=1, max_length=60000)
+
+
+class TestQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    channel: Literal["chat", "email", "sms"] = "chat"
+    document: str = Field(min_length=1, max_length=60000)
+
+
+def _storage_lasts() -> bool:
+    """False on a Render service with no disk, where every restart erases the database."""
+    folder = Path(config.DATABASE_PATH).resolve().parent
+    return not os.getenv("RENDER") or any(
+        p.is_mount() for p in (folder, *folder.parents) if p != Path("/"))
+
+
+@app.get("/api/assistant")
+def api_get_assistant(_: str = Depends(_require_login)) -> dict:
+    return {
+        "document": ai.current_document(),
+        "original": ai.original_document(),
+        "versions": database.list_documents(),
+        "workflow": workflow.load().model_dump(),
+        "business": config.BUSINESS_NAME,
+        "default_alert_email": config.OWNER_ALERT_EMAIL,
+        "text_offer": TEXT_OFFER,
+        "storage_lasts": _storage_lasts(),
+    }
+
+
+@app.put("/api/document", dependencies=[Depends(_require_dashboard)])
+def api_save_document(document: Document) -> dict:
+    if not document.body.strip():
+        raise HTTPException(422, "The document can't be empty.")
+    if document.body != ai.current_document():
+        database.save_document(document.body)
+    return {"versions": database.list_documents()}
+
+
+@app.put("/api/workflow", dependencies=[Depends(_require_dashboard)])
+def api_save_workflow(settings: workflow.Workflow) -> dict:
+    workflow.save(settings)
+    return {"workflow": workflow.load().model_dump()}
+
+
+@app.post("/api/test", dependencies=[Depends(_require_dashboard)])
+def api_test(test: TestQuestion) -> dict:
+    result = ai.try_out(test.question, test.channel, test.document)
+    if result is None:
+        raise HTTPException(502, "The assistant couldn't answer just now. Please try again.")
+    return {"reply": result[0], "handed_off": result[1]}
+
+
+@app.get("/api/instructions")
+def api_instructions(channel: Literal["chat", "email", "sms"] = "chat",
+                     _: str = Depends(_require_login)) -> dict:
+    return {"text": ai.instructions(channel)}
 
 
 @app.post("/email/poll")

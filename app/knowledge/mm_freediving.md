@@ -1,11 +1,7 @@
-# MM Freediving — Business Knowledge Base
+# MM Freediving
 
-> This file is the AI's entire knowledge of the business. Keep it accurate and current.
-> Anything not in this file, the AI will NOT make up — it will offer to have the
-> instructor follow up instead. Edit freely; changes take effect on the next message.
->
-> ⚠️ PLACEHOLDERS: lines marked (CONFIRM) are my best guess or blank — Jarvis, replace
-> these with the real details before going live, or the AI will escalate them.
+This page is everything the assistant knows about the business. If something isn't here, it
+offers to have the instructor follow up.
 
 ## Basics
 - Business name: MM Freediving
