@@ -53,6 +53,8 @@ _NEW_CONVERSATIONS_SCHEMA = """
         email_message_id TEXT,
         email_subject TEXT,
         chat_seen_at TEXT,
+        paused_at TEXT,
+        draft TEXT,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         UNIQUE(channel, sender_id)
@@ -73,6 +75,18 @@ def init_db() -> None:
                 created_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS settings (
+                name TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
+            -- Every saved version of the assistant's document. The newest is in use.
+            CREATE TABLE IF NOT EXISTS documents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                body TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_messages_conversation
                 ON messages(conversation_id, id);
             """
@@ -85,7 +99,8 @@ def _add_missing_columns() -> None:
     """Columns added after the first release, for databases created before them."""
     with get_db() as db:
         have = {r["name"] for r in db.execute("PRAGMA table_info(conversations)").fetchall()}
-        for column in ("needs_owner", "email_message_id", "email_subject", "chat_seen_at"):
+        for column in ("needs_owner", "email_message_id", "email_subject", "chat_seen_at",
+                       "paused_at", "draft"):
             if column not in have:
                 db.execute(f"ALTER TABLE conversations ADD COLUMN {column} TEXT")
 
@@ -151,6 +166,8 @@ def add_message(sender_id: str, role: str, body: str, channel: str = "sms") -> N
         db.execute("UPDATE conversations SET updated_at = ? WHERE id = ?", (_now(), convo["id"]))
         if role == "owner":  # they answered, so it no longer waits for them
             db.execute("UPDATE conversations SET needs_owner = NULL WHERE id = ?", (convo["id"],))
+        if role in ("owner", "assistant"):  # answered, so a waiting draft is out of date
+            db.execute("UPDATE conversations SET draft = NULL WHERE id = ?", (convo["id"],))
 
 
 def get_messages(sender_id: str, limit: int = 40, channel: str = "sms") -> list[sqlite3.Row]:
@@ -217,8 +234,8 @@ def set_paused(sender_id: str, paused: bool, channel: str = "sms") -> None:
     convo = get_or_create_conversation(sender_id, channel=channel)
     with get_db() as db:
         db.execute(
-            "UPDATE conversations SET ai_paused = ?, updated_at = ? WHERE id = ?",
-            (1 if paused else 0, _now(), convo["id"]),
+            "UPDATE conversations SET ai_paused = ?, paused_at = ? WHERE id = ?",
+            (1 if paused else 0, _now() if paused else None, convo["id"]),
         )
 
 
@@ -227,6 +244,41 @@ def set_needs_owner(sender_id: str, reason: str | None, channel: str = "sms") ->
     convo = get_or_create_conversation(sender_id, channel=channel)
     with get_db() as db:
         db.execute("UPDATE conversations SET needs_owner = ? WHERE id = ?", (reason, convo["id"]))
+
+
+def set_draft(sender_id: str, draft: str | None, channel: str = "sms") -> None:
+    convo = get_or_create_conversation(sender_id, channel=channel)
+    with get_db() as db:
+        db.execute("UPDATE conversations SET draft = ? WHERE id = ?", (draft, convo["id"]))
+
+
+def get_setting(name: str) -> str | None:
+    with get_db() as db:
+        row = db.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_setting(name: str, value: str) -> None:
+    with get_db() as db:
+        db.execute("INSERT INTO settings (name, value) VALUES (?, ?) "
+                   "ON CONFLICT(name) DO UPDATE SET value = excluded.value", (name, value))
+
+
+def save_document(body: str) -> None:
+    with get_db() as db:
+        db.execute("INSERT INTO documents (body, created_at) VALUES (?, ?)", (body, _now()))
+
+
+def latest_document() -> str | None:
+    with get_db() as db:
+        row = db.execute("SELECT body FROM documents ORDER BY id DESC LIMIT 1").fetchone()
+    return row["body"] if row else None
+
+
+def list_documents(limit: int = 30) -> list[dict]:
+    with get_db() as db:
+        rows = db.execute("SELECT * FROM documents ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(r) for r in rows]
 
 
 def set_email_thread(sender_id: str, message_id: str | None, subject: str | None) -> None:

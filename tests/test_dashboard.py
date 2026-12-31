@@ -1,11 +1,12 @@
 """The owner dashboard: who needs a person, and replying, pausing and handing back."""
 
 import sqlite3
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import ai, config, database, email_channel, main, sms
+from app import ai, config, database, email_channel, email_poller, main, sms, workflow
 
 ANN = "ann@example.com"
 CALLER = "+15615550001"
@@ -89,7 +90,7 @@ def test_chat_visitor_gets_the_owners_reply_once(dash, monkeypatch):
 
 
 def test_handoff_marker_is_hidden_and_flags_the_conversation(dash, monkeypatch):
-    client, _ = dash
+    client, emails = dash
     replies = iter(["The owner will call you.\n[OWNER]", "It's $500."])
 
     class FakeClaude:
@@ -100,6 +101,7 @@ def test_handoff_marker_is_hidden_and_flags_the_conversation(dash, monkeypatch):
                 block = type("B", (), {"type": "text", "text": next(replies)})
                 return type("R", (), {"content": [block]})
 
+    monkeypatch.setattr(ai, "_in_background", lambda task, *args: task(*args))
     monkeypatch.setattr(ai, "_client", FakeClaude)
     for sender in ("web_1", "web_2"):
         database.add_message(sender, "customer", "Hi", channel="chat")
@@ -107,6 +109,7 @@ def test_handoff_marker_is_hidden_and_flags_the_conversation(dash, monkeypatch):
     assert ai.generate_reply("web_2", channel="chat") == "It's $500."
     flagged = [t["sender_id"] for t in client.get("/api/threads").json()["threads"] if t["needs_owner"]]
     assert flagged == ["web_1"]
+    assert len(emails) == 1 and "The owner will call you." in emails[0][1]
 
 
 def test_website_form_waits_for_the_owner_until_done(dash):
@@ -147,3 +150,131 @@ def test_existing_database_gets_the_new_columns(monkeypatch, tmp_path):
     database.add_message(CALLER, "customer", "Hi")
     database.set_needs_owner(CALLER, "Voicemail")
     assert database.list_threads()[0]["needs_owner"] == "Voicemail"
+
+
+# --- The assistant's document and workflow ---
+
+def set_workflow(client, **changes):
+    settings = client.get("/api/assistant").json()["workflow"] | changes
+    return client.put("/api/workflow", json=settings)
+
+
+def test_saved_document_is_what_the_assistant_reads(dash):
+    client, _ = dash
+    start = client.get("/api/assistant").json()
+    assert start["document"] == start["original"] and start["versions"] == []
+    client.put("/api/document", json={"body": "## Prices\nLevel 1 is $550."})
+    client.put("/api/document", json={"body": "## Prices\nLevel 1 is $550."})  # no change, no version
+    assert len(client.get("/api/assistant").json()["versions"]) == 1
+    text = client.get("/api/instructions?channel=email").json()["text"]
+    assert "$550" in text and start["original"][:200] not in text
+    assert client.put("/api/document", json={"body": "  "}).status_code == 422
+
+
+@pytest.mark.parametrize("mode, sent, flag", [
+    ("answer", "AI reply", None), ("draft", "follow up", "Draft ready"), ("leave", "follow up", "Left for you")])
+def test_channel_modes_on_chat(dash, monkeypatch, mode, sent, flag):
+    client, _ = dash
+    monkeypatch.setattr(ai, "generate_reply", lambda *a, **k: "AI reply")
+    set_workflow(client, channels={"chat": mode})
+    assert sent in client.post("/chat", json={"session_id": "web_1", "message": "Hi"}).json()["reply"]
+    t = only_thread(client)
+    assert t["needs_owner"] == flag
+    draft = client.get(f"/api/threads/{t['id']}").json()["thread"]["draft"]
+    assert draft == ("AI reply" if mode == "draft" else None)
+
+
+def test_approving_a_draft_sends_it_and_keeps_the_assistant_on(dash, monkeypatch):
+    client, emails = dash
+    monkeypatch.setattr(ai, "generate_reply", lambda *a, **k: "Draft text")
+    database.add_message(ANN, "customer", "Hi", channel="email")
+    email_poller.draft_reply("email", ANN)
+    assert "Draft text" in emails[0][1]  # the alert to the owner
+    t = only_thread(client)
+    client.post(f"/api/threads/{t['id']}/reply", json={"text": "Draft text, edited"})
+    assert emails[1][:2] == (ANN, "Draft text, edited")
+    thread = client.get(f"/api/threads/{t['id']}").json()["thread"]
+    assert not thread["draft"] and not thread["ai_paused"] and not thread["needs_owner"]
+
+
+def test_first_matching_rule_wins_over_the_channel(dash):
+    client, _ = dash
+    set_workflow(client, channels={"chat": "leave"}, rules=[
+        {"words": "refund, hurt", "action": "leave"},
+        {"words": "price", "channel": "chat", "action": "reply", "reply": "{business}: $500"},
+        {"words": "refund", "action": "draft"}])
+    assert workflow.decide("chat", "I want a REFUND, what price?") == ("leave", "")
+    assert workflow.decide("chat", "price?") == ("reply", f"{config.BUSINESS_NAME}: $500")
+    assert workflow.decide("email", "price?") == ("answer", "")
+    assert workflow.decide("email", "priceless refunds") == ("answer", "")  # whole words only
+
+
+def test_working_hours_only_make_a_channel_stricter(dash):
+    client, _ = dash
+    hours = client.get("/api/assistant").json()["workflow"]["hours"] | {"during": "draft"}
+    set_workflow(client, hours=hours, channels={"email": "leave"})
+    monday_noon = datetime(2027, 1, 4, 17, tzinfo=timezone.utc)  # 12:00 in New York
+    assert workflow.decide("chat", "Hi", monday_noon)[0] == "draft"
+    assert workflow.decide("email", "Hi", monday_noon)[0] == "leave"
+    assert workflow.decide("chat", "Hi", monday_noon + timedelta(hours=5))[0] == "answer"  # 17:00
+    assert workflow.decide("chat", "Hi", monday_noon - timedelta(days=1))[0] == "answer"  # Sunday
+
+
+def test_assistant_takes_over_again_when_the_time_is_up(dash):
+    client, _ = dash
+    database.set_paused(CALLER, True)
+    past = (datetime.now(timezone.utc) - timedelta(hours=5)).isoformat()
+    with database.get_db() as db:
+        db.execute("UPDATE conversations SET paused_at = ?", (past,))
+    paused = lambda: workflow.is_paused(database.get_or_create_conversation(CALLER))
+    assert paused()
+    set_workflow(client, resume_after_hours=24)
+    assert paused()
+    set_workflow(client, resume_after_hours=4)
+    assert not paused() and not only_thread(client)["ai_paused"]
+
+
+def test_alerts_can_be_turned_off_and_redirected(dash):
+    client, emails = dash
+    set_workflow(client, alerts={"missed_call": False}, alert_email="me@example.com")
+    main.handle_missed_call(CALLER)
+    assert not emails
+    main.handle_voicemail(CALLER, "Hi", "")
+    assert emails[0][0] == "me@example.com"
+
+
+def test_bad_workflow_is_refused_with_a_reason(dash):
+    client, _ = dash
+    for bad, reason in (({"rules": [{"words": " , "}]}, "at least one word"),
+                        ({"rules": [{"words": "a", "action": "reply"}]}, "reply text"),
+                        ({"alert_email": "a@b.co, c@d.co"}, "valid email")):
+        answer = set_workflow(client, **bad)
+        assert answer.status_code == 422 and reason in answer.json()["detail"][0]["msg"]
+
+
+def test_owner_instructions_and_test_box(dash, monkeypatch):
+    client, _ = dash
+    set_workflow(client, instructions="Always mention the reef.")
+    seen = {}
+
+    class FakeClaude:
+        class messages:
+            @staticmethod
+            def create(**kw):
+                seen.update(kw)
+                block = type("B", (), {"type": "text", "text": "I'll have the owner call.\n[OWNER]"})
+                return type("R", (), {"content": [block]})
+
+    monkeypatch.setattr(ai, "_client", FakeClaude)
+    test = {"question": "Gear?", "channel": "sms", "document": "Unsaved facts"}
+    assert client.post("/api/test", json=test).json() == {"reply": "I'll have the owner call.", "handed_off": True}
+    assert "Unsaved facts" in seen["system"] and "reef" in seen["system"]
+    assert client.get("/api/threads").json()["threads"] == []  # nothing recorded
+
+
+def test_document_and_workflow_changes_need_the_dashboard(dash):
+    other_site = TestClient(main.app)
+    other_site.auth = ("owner", "secret")
+    for method, path in (("PUT", "/api/document"), ("PUT", "/api/workflow"), ("POST", "/api/test")):
+        assert other_site.request(method, path, json={"body": "x"}).status_code == 403
+    assert TestClient(main.app).get("/api/assistant").status_code == 401

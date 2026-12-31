@@ -33,7 +33,7 @@ from email.header import decode_header, make_header
 from email.message import Message
 from email.utils import parseaddr
 
-from app import ai, config, database, email_channel, sms
+from app import ai, config, database, email_channel, sms, workflow
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +145,18 @@ def _record_customer_message(sender: str, text: str) -> None:
     database.add_message(sender, "customer", text, channel="email")
 
 
+def draft_reply(channel: str, sender_id: str) -> None:
+    """Write a reply for the owner to approve on the dashboard, instead of sending it."""
+    draft = ai.generate_reply(sender_id, channel=channel, flag=False)
+    database.set_draft(sender_id, draft, channel=channel)
+    database.set_needs_owner(sender_id, "Draft ready" if draft else "Assistant couldn't answer",
+                             channel=channel)
+    who = "a website visitor" if channel == "chat" else sender_id
+    sms.alert_owner(f"Reply to {who} is waiting for you",
+                    (f"Suggested reply:\n\n{draft}" if draft else "The assistant couldn't write a draft.")
+                    + f"\n\nReview it: {config.PUBLIC_BASE_URL}/dashboard", "draft")
+
+
 def _process_one(uid: bytes, sender: str, msg: Message, body: str) -> str:
     """Answer one customer email. Returns 'replied', 'needs_person', 'ignored'
     or 'failed' (not sent; try again next poll)."""
@@ -157,10 +169,20 @@ def _process_one(uid: bytes, sender: str, msg: Message, body: str) -> str:
         _record_customer_message(sender, f"(subject: {subject})\n{body}" if subject else body)
         database.set_email_thread(sender, msg.get("Message-ID"), subject)
 
-        if convo["ai_paused"]:
+        if workflow.is_paused(convo):
             database.set_needs_owner(sender, "New message for you", channel="email")
             sms.alert_owner(f"{sender} emailed you again",
-                            f"📧 {sender} (assistant paused): \"{body[:500]}\"")
+                            f"📧 {sender} (assistant paused): \"{body[:500]}\"", "waiting")
+            return "needs_person"
+
+        action, set_reply = workflow.decide("email", f"{subject}\n{body}")
+        if action == "leave":
+            database.set_needs_owner(sender, "Left for you", channel="email")
+            sms.alert_owner(f"{sender} emailed", f"📧 {sender}: \"{body[:500]}\"\n\n"
+                            "Your workflow leaves this one for you.", "waiting")
+            return "needs_person"
+        if action == "draft":
+            draft_reply("email", sender)
             return "needs_person"
 
         day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
@@ -170,10 +192,8 @@ def _process_one(uid: bytes, sender: str, msg: Message, body: str) -> str:
             sms.notify_owner(f"⚠️ {sender} reached today's AI email limit — please check that thread.")
             return "needs_person"
 
-        reply = ai.generate_reply(sender, channel="email")
-        _drafts[uid] = (reply or (
-            f"Thanks for emailing {config.BUSINESS_NAME}! We got your message "
-            "and will follow up with you shortly."), not reply)
+        reply = set_reply or ai.generate_reply(sender, channel="email")
+        _drafts[uid] = (reply or workflow.holding_message(), not reply)
 
     # Kept until it is sent, so a retry doesn't pay for a second AI reply.
     reply, ai_failed = _drafts[uid]

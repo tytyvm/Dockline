@@ -94,7 +94,7 @@ def env(monkeypatch):
     monkeypatch.setattr(smtplib, "SMTP", smtp)
     calls = []
     monkeypatch.setattr(ai, "generate_reply",
-                        lambda sender, channel: calls.append(sender) or "Level 1 is $500.")
+                        lambda sender, channel, flag=True: calls.append(sender) or "Level 1 is $500.")
     box.smtp, box.ai_calls = smtp, calls
     return box
 
@@ -169,6 +169,17 @@ def test_ai_failure_sends_holding_reply_and_stars_the_email(env, monkeypatch):
     assert email_poller.poll_once()["needs_person"] == 1
     assert "follow up" in env.smtp.sent[0].get_content()
     assert env.flags(uid) == {"\\Flagged"}
+
+
+@pytest.mark.parametrize("mode, flag", [("draft", "Draft ready"), ("leave", "Left for you")])
+def test_workflow_can_hold_email_for_the_owner(env, monkeypatch, mode, flag):
+    box, smtp = env, env.smtp
+    monkeypatch.setattr(email_poller.workflow, "decide", lambda *a: (mode, ""))
+    uid = box.add()
+    email_poller.poll_once()
+    assert box.flags(uid) == {"\\Flagged"}
+    assert all(m["To"] != "ann@example.com" for m in smtp.sent)
+    assert database.list_threads()[0]["needs_owner"] == flag
 
 
 def test_daily_limit_stops_a_reply_loop(env, monkeypatch):

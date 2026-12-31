@@ -35,7 +35,8 @@ Settings → Build & Deploy:
   - `DATABASE_PATH=/data/app.db`  ← only if you attach a disk (next line)
 
 > **Persistence:** Render's filesystem resets on each deploy, and on the free plan also each
-> time the service goes to sleep. That wipes SQLite and empties the dashboard.
+> time the service goes to sleep. That wipes SQLite: conversations, and any
+> knowledge or workflow changes saved on the dashboard.
 > Add a **Disk** (Settings → Disks, mount path `/data`) and set
 > `DATABASE_PATH=/data/app.db` so conversations survive deploys. Disks require a
 > paid instance.
