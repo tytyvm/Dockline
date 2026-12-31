@@ -80,9 +80,11 @@ EMAIL_MAX_AGE_HOURS = int(os.getenv("EMAIL_MAX_AGE_HOURS", "24"))
 # Most AI replies one address can get in 24 hours. Stops two bots emailing forever.
 EMAIL_MAX_REPLIES_PER_DAY = int(os.getenv("EMAIL_MAX_REPLIES_PER_DAY", "10"))
 
-# How many seconds the owner's forwarded phone rings before voicemail kicks in
-# (only relevant if you use Option A / <Dial> forwarding — see README)
-RING_TIMEOUT_SECONDS = 20
+# Ring OWNER_PHONE_NUMBER before Dockline answers. Turn off for a business whose own
+# phone already forwards its unanswered calls to the Twilio number.
+RING_OWNER_FIRST = os.getenv("RING_OWNER_FIRST", "true").strip().lower() in ("1", "true", "yes", "on")
+# Twilio adds about 5 seconds, so the phone rings for about 20.
+RING_TIMEOUT_SECONDS = 15
 
 # Max length of a voicemail recording in seconds. Twilio only transcribes
 # recordings shorter than 120 seconds, so stay under that.

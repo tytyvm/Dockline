@@ -68,8 +68,12 @@ In the Twilio Console, open your 561 number
 - **A call comes in** → Webhook → `https://mmfreediving-backend.onrender.com/voice` (HTTP POST)
 - **A message comes in** → Webhook → `https://mmfreediving-backend.onrender.com/sms` (HTTP POST)
 
-Then set **conditional call forwarding** on your real line so only *unanswered*
-calls forward to the 561 number (carrier dial codes in README.md).
+Give customers the 561 number. It rings `OWNER_PHONE_NUMBER` for about 20 seconds and
+says "Press any key to answer". If nobody does, Dockline takes the call.
+
+A business that keeps its own number can instead set **conditional call forwarding** on
+that line, so only *unanswered* calls reach Dockline (carrier dial codes in README.md).
+For those, set `RING_OWNER_FIRST=false`.
 
 Test it from a phone other than `OWNER_PHONE_NUMBER`, because the app skips the
 owner's own calls.

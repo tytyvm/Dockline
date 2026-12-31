@@ -126,6 +126,10 @@ get the owner notification too. Then text back a question like "how much is a ha
 
 ## Setup — Part 4: Connect the client's real phone (~5 min)
 
+Simplest: publish the Twilio number and leave `RING_OWNER_FIRST=true`, so it rings the
+owner's cell first. If the client wants to keep their own number, set it to `false` and
+use forwarding:
+
 The client keeps their number. They set **conditional call forwarding** so only
 unanswered/busy calls forward to your Twilio number:
 
