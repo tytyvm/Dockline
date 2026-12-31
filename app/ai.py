@@ -78,6 +78,12 @@ def generate_reply(sender_id: str, channel: str = "sms") -> str | None:
     if not merged or merged[0]["role"] != "user":
         merged.insert(0, {"role": "user", "content": "[Customer called and was missed.]"})
 
+    if merged[-1]["role"] == "assistant":
+        # A voicemail follow-up comes after our own missed-call text. Without a new
+        # user turn the model would continue that text instead of writing the next one.
+        merged.append({"role": "user", "content": "[The customer left the voicemail quoted above. "
+                                                  "Write the next text to them about it.]"})
+
     system_prompt = prompts.build_system_prompt(
         knowledge=_load_knowledge(),
         voicemail_text=convo["voicemail_text"],

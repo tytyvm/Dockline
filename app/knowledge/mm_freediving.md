@@ -12,18 +12,18 @@
 - Instructor: Jarvis (PFI-certified freediving instructor)
 - Location: Jupiter / Palm Beach Gardens, South Florida
 - Website: https://mmfreediving.com
-- Booking: deposit flow on the website (CONFIRM exact booking/deposit link)
+- Booking: book and pay the deposit at https://mmfreediving.com/booking.html
 - Contact: this number (calls and texts), mmfreediving@gmail.com
 
 ## Courses & Pricing
 - PFI Level 1 Freediver course: $500 per student.
-- Private sessions / coaching: available (CONFIRM price and what a private session includes).
-- Course length: (CONFIRM — e.g. 2 days, classroom + confined + open water).
-- Group size / max students: (CONFIRM).
+- Private sessions / coaching: one-on-one, half or full day, starting at $300. The instructor gives the exact price.
+- Level 1 length: 2-day weekend package (Saturday + Sunday), pool plus open water.
+- Group size: Level 1 has at most 6 students per session.
 
 ## What's Included
-- (CONFIRM: certification, equipment use, pool/confined sessions, open-water dives,
-  what the student must bring vs. what's provided.)
+- Level 1 includes the pool session, the open-water session and the certification.
+- (CONFIRM: equipment use, what the student must bring vs. what's provided.)
 
 ## Scheduling
 - Upcoming course dates: (CONFIRM — point to the website's current dates rather than
@@ -31,14 +31,15 @@
 - If asked for a date not listed, offer to have the instructor confirm availability.
 
 ## Policies
-- Deposit: required to reserve a spot (CONFIRM amount and that it's taken via the website).
+- Deposit: $200 on the website reserves a Level 1 spot, or pay in full. The remaining $300
+  is sent as an invoice and is due on the first day of class.
 - Cancellation / reschedule: (CONFIRM policy).
 - Prerequisites / health: freediving has medical considerations; if a student raises a
   health condition, do NOT advise — tell them the instructor will discuss it with them.
 - Age minimum: (CONFIRM).
 
 ## Common Questions
-- "Do I need experience?" → (CONFIRM — Level 1 is typically beginner-friendly; confirm wording.)
+- "Do I need experience?" → No, Level 1 is a beginner course.
 - "What will I learn / how deep?" → (CONFIRM high-level description.)
 - "Do you provide gear?" → (CONFIRM.)
 - "Where do we meet?" → (CONFIRM meeting location / dive site.)

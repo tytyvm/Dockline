@@ -7,7 +7,7 @@ send_sms / notify_owner just log and return False — chat and email keep workin
 
 import logging
 
-from app import config, database
+from app import config, database, email_channel
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,11 @@ def send_sms(to: str, body: str, record_as: str | None = "assistant") -> bool:
         logger.warning("SMS not sent to %s (Twilio unavailable)", to)
         return False
     try:
-        client.messages.create(from_=config.TWILIO_PHONE_NUMBER, to=to, body=body)
+        extra = {}
+        if config.PUBLIC_BASE_URL.startswith("https://"):
+            # Twilio accepts a text before the carrier does; /sms/status hears if it was blocked.
+            extra["status_callback"] = f"{config.PUBLIC_BASE_URL}/sms/status"
+        client.messages.create(from_=config.TWILIO_PHONE_NUMBER, to=to, body=body, **extra)
         if record_as:
             database.add_message(to, record_as, body)
         return True
@@ -64,3 +68,13 @@ def notify_owner(body: str) -> None:
         client.messages.create(from_=config.TWILIO_PHONE_NUMBER, to=config.OWNER_PHONE_NUMBER, body=body)
     except Exception:
         logger.exception("Failed to notify owner")
+
+
+def alert_owner(subject: str, body: str) -> None:
+    """Tell the owner about a call, voicemail or text: by email, and by text too
+    once texting is live. Sending email can be slow, so call this from a background task."""
+    if config.TEXTING_LIVE:
+        notify_owner(body)
+    if not (config.OWNER_ALERT_EMAIL
+            and email_channel.send_email(config.OWNER_ALERT_EMAIL, body, subject=subject)):
+        logger.error("Owner alert email was not sent: %s", subject)
