@@ -2,7 +2,7 @@
 
 You already have a lean chat-only backend on Render at
 `mmfreediving-backend.onrender.com`. This repo is the FULL app (chat + SMS +
-voice + email-stub) in one service. The plan: push this to GitHub, point your
+voice + email) in one service. The plan: push this to GitHub, point your
 existing Render service at it, set env vars, and wire Twilio. Chat keeps working;
 phone turns on once A2P is approved.
 
@@ -74,7 +74,5 @@ calls forward to the 561 number (carrier dial codes in README.md).
 > Voice works even before A2P. Only the outbound *text-back* needs the campaign
 > Verified. So you can test the call + voicemail flow now.
 
-## 6. EMAIL (half-built — see README_EMAIL.md)
-The `email` branch of `send_reply()` is a stub. To finish it you need an inbound
-email provider (SendGrid Inbound Parse / Postmark / Mailgun) posting to a new
-`/email` route. Not on the critical path for Monday — do it after phone is live.
+## 6. EMAIL
+See `EMAIL_SETUP.md`. Sending needs a paid Render plan.

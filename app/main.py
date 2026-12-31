@@ -49,6 +49,25 @@ database.init_db()
 
 _validator = RequestValidator(config.TWILIO_AUTH_TOKEN)
 
+_security = HTTPBasic(auto_error=True)
+
+
+def _require_login(creds: HTTPBasicCredentials = Depends(_security)) -> str:
+    """Gate the dashboard and email endpoints behind a single owner login (constant-time compare).
+    If DASHBOARD_PASS is blank, the dashboard is locked entirely."""
+    if not config.DASHBOARD_PASS:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail="Dashboard disabled (set DASHBOARD_PASS).")
+    user_ok = secrets.compare_digest(creds.username, config.DASHBOARD_USER)
+    pass_ok = secrets.compare_digest(creds.password, config.DASHBOARD_PASS)
+    if not (user_ok and pass_ok):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    return creds.username
+
 STOP_WORDS = {"stop", "stopall", "unsubscribe", "cancel", "end", "quit"}
 START_WORDS = {"start", "unstop", "yes"}
 
@@ -69,7 +88,7 @@ async def _email_poll_loop() -> None:
         try:
             # imaplib is blocking, so run it off the event loop.
             result = await asyncio.to_thread(email_poller.poll_once)
-            if result.get("processed"):
+            if result.get("processed") or result.get("failed") or result.get("error"):
                 logger.info("Email poll: %s", result)
         except Exception:
             logger.exception("Email poll loop iteration failed")
@@ -156,7 +175,7 @@ def send_reply(channel: str, recipient: str, text: str, record: bool = True) -> 
         return True
     if channel == "email":
         ok = email_channel.send_email(recipient, text)
-        if record:
+        if ok and record:
             database.add_message(recipient, "assistant", text, channel="email")
         return ok
     if channel == "fb":
@@ -195,11 +214,15 @@ async def inbound_chat(request: Request) -> dict:
 # ===========================================================================
 
 @app.post("/email")
-async def inbound_email(request: Request, background: BackgroundTasks) -> dict:
+async def inbound_email(request: Request, background: BackgroundTasks,
+                        _: str = Depends(_require_login)) -> dict:
     """Accepts the webhook an inbound-email provider (SendGrid Inbound Parse,
     Mailgun, Postmark) POSTs when a customer emails your address. Parses the
     sender + body defensively across provider formats, then runs the shared
-    pipeline and replies by email in the background."""
+    pipeline and replies by email in the background.
+
+    Login-protected, because it emails whatever address it is given. Give a
+    provider the URL as https://user:pass@host/email (the dashboard login)."""
     import re
     try:
         ctype = request.headers.get("content-type", "")
@@ -362,26 +385,6 @@ def handle_owner_command(body: str) -> None:
 # Owner dashboard (HTTP Basic auth) — view conversations across all channels
 # ===========================================================================
 
-_security = HTTPBasic(auto_error=True)
-
-
-def _require_login(creds: HTTPBasicCredentials = Depends(_security)) -> str:
-    """Gate the dashboard behind a single owner login (constant-time compare).
-    If DASHBOARD_PASS is blank, the dashboard is locked entirely."""
-    if not config.DASHBOARD_PASS:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                            detail="Dashboard disabled (set DASHBOARD_PASS).")
-    user_ok = secrets.compare_digest(creds.username, config.DASHBOARD_USER)
-    pass_ok = secrets.compare_digest(creds.password, config.DASHBOARD_PASS)
-    if not (user_ok and pass_ok):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials",
-            headers={"WWW-Authenticate": "Basic"},
-        )
-    return creds.username
-
-
 @app.get("/dashboard")
 def dashboard_page(_: str = Depends(_require_login)) -> FileResponse:
     return FileResponse(Path(__file__).parent / "static" / "dashboard.html")
@@ -408,7 +411,8 @@ async def manual_email_poll(_: str = Depends(_require_login)) -> dict:
 # Health check
 # ===========================================================================
 
-@app.get("/")
+# HEAD too: uptime monitors use it, and a 405 makes them report the app as down.
+@app.api_route("/", methods=["GET", "HEAD"])
 def health() -> dict:
     """Always returns 200 so the app is never 'down' as a whole. Each channel
     reports its own status — one being unconfigured never affects the others."""
@@ -419,7 +423,7 @@ def health() -> dict:
             "chat": "on",  # always available; depends only on the AI brain
             "sms_voice": "on" if sms.is_configured() else "off (Twilio not configured)",
             "email": "on" if email_channel.is_configured() else "off (SMTP not configured)",
-            "email_inbound_poll": "on" if email_poller.is_configured() else "off",
+            "email_inbound_poll": email_poller.status(),
             "ai_brain": "on" if ai.is_configured() else "off (ANTHROPIC_API_KEY not set)",
         },
     }

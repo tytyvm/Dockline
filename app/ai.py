@@ -81,12 +81,13 @@ def generate_reply(sender_id: str, channel: str = "sms") -> str | None:
     system_prompt = prompts.build_system_prompt(
         knowledge=_load_knowledge(),
         voicemail_text=convo["voicemail_text"],
+        channel=channel,
     )
 
     try:
         response = client.messages.create(
             model=config.CLAUDE_MODEL,
-            max_tokens=300,
+            max_tokens=600 if channel == "email" else 300,
             system=system_prompt,
             messages=merged,
         )

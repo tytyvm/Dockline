@@ -1,12 +1,20 @@
 """Inbound email via IMAP polling (for Gmail and any IMAP mailbox).
 
 Gmail has no inbound webhook, so instead of a provider pushing mail to us, we
-pull: log into the inbox, read UNSEEN messages, run each through the shared AI
-brain, reply via SMTP, and mark it seen. Dedup state (seen/unseen) lives in the
-mailbox itself, so it survives redeploys even on an ephemeral free-tier disk.
+pull: log into the inbox, look at recent UNSEEN messages, run each real customer
+email through the shared AI brain, reply via SMTP, and only then mark it seen.
 
-Fully guarded: if IMAP isn't configured or a poll fails, it logs and returns 0.
-Nothing here can crash the app or the other channels.
+What the inbox shows afterwards:
+  - read            : answered by the AI
+  - unread + starred: needs a person (the AI failed, is paused, or hit its limit)
+  - unread          : not touched (old, bulk or automated mail), or the reply
+                      could not be sent yet and will be retried
+
+Which mail was answered is recorded in the mailbox itself, so it survives
+redeploys even on an ephemeral free-tier disk.
+
+Fully guarded: if IMAP isn't configured or a poll fails, it logs and reports the
+error. Nothing here can crash the app or the other channels.
 
 Two ways it runs:
   - a background loop started in main.py (every EMAIL_POLL_INTERVAL seconds), and
@@ -14,14 +22,35 @@ Two ways it runs:
 """
 
 import email
+import html
 import imaplib
 import logging
+import re
+import threading
+import time
+from datetime import datetime, timedelta, timezone
 from email.header import decode_header, make_header
+from email.message import Message
 from email.utils import parseaddr
 
 from app import ai, config, database, email_channel, sms
 
 logger = logging.getLogger(__name__)
+
+MAX_BODY_CHARS = 8000
+
+_AUTOMATED_SENDERS = ("no-reply", "noreply", "no_reply", "do-not-reply", "donotreply",
+                      "do_not_reply", "mailer-daemon", "postmaster@")
+
+# The background loop and the manual endpoint must not answer the same mail twice.
+_lock = threading.Lock()
+# In-memory notes for this process, all keyed by the message's IMAP UID.
+_ignored: set[bytes] = set()       # not a customer email: don't fetch it again
+_answered: dict[bytes, str] = {}   # reply sent -> flag to set in the mailbox
+_drafts: dict[bytes, tuple[str, bool]] = {}  # written but not sent: (reply, needs a person)
+_sending_ok = False
+_last_error: str | None = None
+_has_polled = False
 
 
 def is_configured() -> bool:
@@ -35,122 +64,254 @@ def is_configured() -> bool:
     )
 
 
+def status() -> str:
+    """One line for the public health page, based on the last real check."""
+    if not is_configured():
+        return "off"
+    if _last_error:
+        return f"error: {_last_error}"
+    return "on" if _has_polled else "starting (first check not finished)"
+
+
 def _decode(value: str | None) -> str:
     if not value:
         return ""
     try:
-        return str(make_header(decode_header(value)))
+        value = str(make_header(decode_header(value)))
     except Exception:
-        return value
+        pass
+    return " ".join(value.split())
 
 
-def _extract_body(msg: email.message.Message) -> str:
+def _part_text(part: Message) -> str:
+    payload = part.get_payload(decode=True) or b""
+    try:
+        return payload.decode(part.get_content_charset() or "utf-8", "replace")
+    except LookupError:  # unknown charset name
+        return payload.decode("utf-8", "replace")
+
+
+def _html_to_text(markup: str) -> str:
+    markup = re.sub(r"(?is)<(style|script|head)\b.*?</\1>", " ", markup)
+    markup = re.sub(r"(?i)<br\s*/?>|</(p|div|tr|li)>", "\n", markup)
+    return html.unescape(re.sub(r"<[^>]+>", " ", markup))
+
+
+def _strip_quoted(text: str) -> str:
+    """Drop the quoted earlier emails."""
+    kept = text.replace("\r\n", "\n")
+    kept = re.split(r"(?m)^-{2,}\s*Original Message\s*-{2,}", kept)[0]
+    kept = re.sub(r"(?m)^On [^\n]{5,200}(\n[^\n]{0,200})?wrote:[ \t]*$", "", kept)
+    kept = "\n".join(l for l in kept.split("\n") if not l.startswith(">"))
+    return kept.strip() or text.strip()
+
+
+def _extract_body(msg: Message, keep_quoted: bool) -> str:
     """Prefer text/plain; fall back to stripped text/html."""
-    if msg.is_multipart():
+    for wanted in ("text/plain", "text/html"):
         for part in msg.walk():
-            if part.get_content_type() == "text/plain" and "attachment" not in str(
-                part.get("Content-Disposition", "")
-            ):
-                payload = part.get_payload(decode=True)
-                if payload:
-                    return payload.decode(part.get_content_charset() or "utf-8", "replace").strip()
-        # fallback: first text/html
-        for part in msg.walk():
-            if part.get_content_type() == "text/html":
-                payload = part.get_payload(decode=True)
-                if payload:
-                    import re
-                    html = payload.decode(part.get_content_charset() or "utf-8", "replace")
-                    return re.sub(r"<[^>]+>", " ", html).strip()
-        return ""
-    payload = msg.get_payload(decode=True)
-    if payload:
-        return payload.decode(msg.get_content_charset() or "utf-8", "replace").strip()
+            if (part.get_content_type() != wanted
+                    or part.get_content_disposition() == "attachment"):
+                continue
+            text = _part_text(part)
+            if wanted == "text/html":
+                text = _html_to_text(text)
+            text = text.strip() if keep_quoted else _strip_quoted(text)
+            if text:
+                return text[:MAX_BODY_CHARS]
     return ""
 
 
-def _looks_automated(from_addr: str, msg: email.message.Message) -> bool:
-    """Skip no-reply addresses and auto-responders to avoid reply loops."""
-    if msg.get("Auto-Submitted", "no").lower() not in ("no", ""):
+def _looks_automated(from_addr: str, msg: Message) -> bool:
+    """Newsletters, notifications, bounces and auto-responders. Replying to
+    these is pointless at best and an endless loop at worst."""
+    if msg.get("Auto-Submitted", "no").strip().lower() not in ("no", ""):
         return True
-    if msg.get("X-Auto-Response-Suppress"):
+    if msg.get("Precedence", "").strip().lower() in ("bulk", "list", "junk", "auto_reply"):
         return True
-    low = from_addr.lower()
-    return any(k in low for k in ("no-reply", "noreply", "do-not-reply", "donotreply", "mailer-daemon"))
+    if any(msg.get(h) for h in ("List-Id", "List-Unsubscribe", "X-Auto-Response-Suppress",
+                                "X-Autoreply", "X-Autorespond")):
+        return True
+    if msg.get("Return-Path", "").strip() == "<>":
+        return True
+    return any(k in from_addr for k in _AUTOMATED_SENDERS)
 
 
-def _process_one(sender: str, subject: str, body: str) -> None:
-    """Run one inbound email through the same pipeline the other channels use."""
-    convo = database.get_or_create_conversation(sender, channel="email")
-    if convo["opted_out"]:
+def _record_customer_message(sender: str, text: str) -> None:
+    """Log the email once, even if a restart makes us process it again."""
+    last = database.get_messages(sender, limit=1, channel="email")
+    if last and last[0]["role"] == "customer" and last[0]["body"] == text:
         return
-    database.add_message(sender, "customer", f"(subject: {subject})\n{body}" if subject else body, channel="email")
+    database.add_message(sender, "customer", text, channel="email")
 
-    if convo["ai_paused"]:
-        sms.notify_owner(f"📧 Email from {sender} (AI paused): \"{body[:200]}\"")
-        return
 
-    reply = ai.generate_reply(sender, channel="email")
-    if not reply:
-        reply = (f"Thanks for emailing {config.BUSINESS_NAME}! We got your message "
-                 "and will follow up with you shortly.")
+def _process_one(uid: bytes, sender: str, msg: Message, body: str) -> str:
+    """Answer one customer email. Returns 'replied', 'needs_person', 'ignored'
+    or 'failed' (not sent; try again next poll)."""
+    subject = _decode(msg.get("Subject"))
+
+    if uid not in _drafts:
+        convo = database.get_or_create_conversation(sender, channel="email")
+        if convo["opted_out"]:
+            return "ignored"
+        _record_customer_message(sender, f"(subject: {subject})\n{body}" if subject else body)
+
+        if convo["ai_paused"]:
+            sms.notify_owner(f"📧 Email from {sender} (AI paused): \"{body[:200]}\"")
+            return "needs_person"
+
+        day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        sent = database.count_messages_since(sender, "assistant", day_ago, channel="email")
+        if sent >= config.EMAIL_MAX_REPLIES_PER_DAY:
+            sms.notify_owner(f"⚠️ {sender} reached today's AI email limit — please check that thread.")
+            return "needs_person"
+
+        reply = ai.generate_reply(sender, channel="email")
+        _drafts[uid] = (reply or (
+            f"Thanks for emailing {config.BUSINESS_NAME}! We got your message "
+            "and will follow up with you shortly."), not reply)
+
+    # Kept until it is sent, so a retry doesn't pay for a second AI reply.
+    reply, ai_failed = _drafts[uid]
+    if subject and not subject.lower().startswith("re:"):
+        subject = f"Re: {subject}"
+    if not email_channel.send_email(sender, reply, subject=subject or None,
+                                    in_reply_to=msg.get("Message-ID"),
+                                    references=msg.get("References")):
+        return "failed"
+
+    # From here on the customer has the reply, so nothing may cause a resend.
+    _answered[uid] = "\\Flagged" if ai_failed else "\\Seen"
+    del _drafts[uid]
+    database.add_message(sender, "assistant", reply, channel="email")
+    if ai_failed:
         sms.notify_owner(f"⚠️ AI couldn't answer an email from {sender} — please follow up.")
-    subj = f"Re: {subject}" if subject else None
-    if email_channel.send_email(sender, reply, subject=subj):
-        database.add_message(sender, "assistant", reply, channel="email")
-        sms.notify_owner(f"📧 New email lead from {sender}. I replied — watch this thread.")
+        return "needs_person"
+    sms.notify_owner(f"📧 New email lead from {sender}. I replied — watch this thread.")
+    return "replied"
 
 
-def poll_once() -> dict:
-    """Read and process all UNSEEN inbox messages. Returns a summary dict.
-    Never raises — returns an 'error' key instead."""
-    if not is_configured():
-        return {"configured": False, "processed": 0}
+def _set_flag(imap: imaplib.IMAP4, uid: bytes, flag: str) -> None:
+    typ, _ = imap.uid("STORE", uid, "+FLAGS", f"({flag})")
+    if typ != "OK":
+        raise RuntimeError(f"could not set {flag} on message {uid!r}")
 
-    processed, skipped = 0, 0
+
+def _fetch(imap: imaplib.IMAP4, uid: bytes, what: str) -> tuple[bytes, bytes] | None:
+    """Fetch without marking the mail as read. Returns (server info, content)."""
+    typ, data = imap.uid("FETCH", uid, f"(INTERNALDATE BODY.PEEK[{what}])")
+    if typ == "OK":
+        # INTERNALDATE can come before or after the content, so keep both sides.
+        info = b" ".join(i[0] if isinstance(i, tuple) else i for i in data if i)
+        for item in data:
+            if isinstance(item, tuple):
+                return info, item[1]
+    return None
+
+
+def _handle_uid(imap: imaplib.IMAP4, uid: bytes, oldest: float) -> str:
+    if uid in _answered:
+        # Already replied, but the mailbox wasn't updated last time.
+        _set_flag(imap, uid, _answered[uid])
+        return "ignored"
+
+    head = _fetch(imap, uid, "HEADER")
+    if head is None:
+        return "failed"
+    received = imaplib.Internaldate2tuple(head[0])
+    headers = email.message_from_bytes(head[1])
+    sender = parseaddr(headers.get("From", ""))[1].lower()
+    if (received is None or time.mktime(received) < oldest
+            or "@" not in sender or sender == config.SMTP_USER.lower()
+            or _looks_automated(sender, headers)):
+        return "ignored"
+
+    full = _fetch(imap, uid, "")
+    if full is None:
+        return "failed"
+    msg = email.message_from_bytes(full[1])
+    # The quoted history is only useful when we don't have the thread ourselves
+    # (a first contact, or the database was reset by a redeploy).
+    known = bool(database.get_messages(sender, limit=1, channel="email"))
+    body = _extract_body(msg, keep_quoted=not known)
+    if not body:
+        return "ignored"
+
+    outcome = _process_one(uid, sender, msg, body)
+    if outcome in ("replied", "needs_person"):
+        flag = _answered.setdefault(uid, "\\Flagged")
+        _set_flag(imap, uid, flag)
+    return outcome
+
+
+def _poll() -> dict:
+    global _sending_ok
+    # Check sending first: with no way to reply there is no point in paying for
+    # AI answers, and the health page should say so before a customer writes.
+    if not _sending_ok:
+        problem = email_channel.check_connection()
+        if problem:
+            return {"error": problem}
+        _sending_ok = True
+
+    counts = {"replied": 0, "needs_person": 0, "ignored": 0, "failed": 0}
     try:
         imap = imaplib.IMAP4_SSL(config.IMAP_HOST, config.IMAP_PORT, timeout=30)
     except Exception as e:
-        logger.exception("IMAP connect failed")
-        return {"configured": True, "processed": 0, "error": f"connect: {e}"}
+        logger.error("IMAP connect failed: %r", e)
+        return {"error": "cannot reach the mail server to read the inbox"}
 
     try:
-        imap.login(config.SMTP_USER, config.SMTP_PASS)
+        try:
+            imap.login(config.SMTP_USER, config.SMTP_PASS)
+        except imaplib.IMAP4.error as e:
+            logger.error("IMAP login failed: %s", e)
+            return {"error": "the inbox login was refused; check SMTP_USER and SMTP_PASS"}
         imap.select("INBOX")
-        typ, data = imap.search(None, "UNSEEN")
-        if typ != "OK":
-            return {"configured": True, "processed": 0, "error": "search failed"}
-        ids = data[0].split()
-        for num in ids:
-            try:
-                # PEEK so a mid-process failure leaves it unseen for a retry next poll
-                typ, msg_data = imap.fetch(num, "(BODY.PEEK[])")
-                if typ != "OK" or not msg_data or not msg_data[0]:
-                    continue
-                msg = email.message_from_bytes(msg_data[0][1])
-                from_name, from_addr = parseaddr(msg.get("From", ""))
-                from_addr = (from_addr or "").lower()
-                subject = _decode(msg.get("Subject"))
-                body = _extract_body(msg)
 
-                # guards: valid sender, not us, not an auto-responder, has content
-                self_addr = config.SMTP_USER.lower()
-                if (not from_addr or from_addr == self_addr
-                        or _looks_automated(from_addr, msg) or not body):
-                    skipped += 1
-                else:
-                    _process_one(from_addr, subject, body)
-                    processed += 1
-                # mark seen only after we've handled (or deliberately skipped) it
-                imap.store(num, "+FLAGS", "\\Seen")
+        oldest = time.time() - config.EMAIL_MAX_AGE_HOURS * 3600
+        # SINCE only knows whole days in the server's time zone, so ask for one
+        # extra day here and check the exact time per message.
+        since = time.strftime("%d-%b-%Y", time.gmtime(oldest - 86400))
+        typ, data = imap.uid("SEARCH", None, "UNSEEN", "UNFLAGGED", "SINCE", since)
+        if typ != "OK":
+            return {"error": "the inbox search failed"}
+
+        for uid in (data[0] or b"").split():
+            if uid in _ignored:
+                continue
+            try:
+                outcome = _handle_uid(imap, uid, oldest)
             except Exception:
-                logger.exception("Failed processing one email; leaving it unseen")
-        return {"configured": True, "processed": processed, "skipped": skipped}
-    except Exception as e:
+                logger.exception("Failed processing one email; it will be retried")
+                outcome = "failed"
+            if outcome == "ignored" and uid not in _answered:
+                _ignored.add(uid)
+            if outcome == "failed":
+                _sending_ok = False  # re-check the connection before retrying
+            counts[outcome] += 1
+        if counts["failed"]:
+            counts["error"] = f"{counts['failed']} email(s) could not be answered yet; retrying"
+        return counts
+    except Exception:
         logger.exception("IMAP poll failed")
-        return {"configured": True, "processed": processed, "error": str(e)}
+        return {**counts, "error": "the inbox check stopped early; see the logs"}
     finally:
         try:
             imap.logout()
         except Exception:
             pass
+
+
+def poll_once() -> dict:
+    """Answer new customer emails. Returns a summary dict.
+    Never raises — returns an 'error' key instead."""
+    global _last_error, _has_polled
+    if not is_configured():
+        return {"configured": False, "processed": 0}
+    with _lock:
+        result = _poll()
+        _last_error = result.get("error")
+        _has_polled = True
+    return {"configured": True,
+            "processed": result.get("replied", 0) + result.get("needs_person", 0), **result}
