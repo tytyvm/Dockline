@@ -147,6 +147,16 @@ def get_messages(sender_id: str, limit: int = 40, channel: str = "sms") -> list[
     return list(reversed(rows))
 
 
+def count_messages_since(sender_id: str, role: str, since_iso: str, channel: str = "sms") -> int:
+    convo = get_or_create_conversation(sender_id, channel=channel)
+    with get_db() as db:
+        return db.execute(
+            "SELECT COUNT(*) AS n FROM messages "
+            "WHERE conversation_id = ? AND role = ? AND created_at >= ?",
+            (convo["id"], role, since_iso),
+        ).fetchone()["n"]
+
+
 def set_voicemail(sender_id: str, transcript: str, channel: str = "sms") -> None:
     convo = get_or_create_conversation(sender_id, channel=channel)
     with get_db() as db:

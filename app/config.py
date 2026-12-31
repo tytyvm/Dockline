@@ -1,9 +1,22 @@
 """Central configuration. Everything comes from environment variables (.env file)."""
 
 import os
+import re
+from email.utils import parseaddr
+
 from dotenv import load_dotenv
 
 load_dotenv()
+
+
+def _squash(value: str) -> str:
+    """Remove every space, newline and invisible character, plus wrapping quotes.
+
+    Gmail shows app passwords in four spaced groups, and pasting into a host's
+    settings page can add a trailing newline. Either one breaks the IMAP login
+    with "Failed to parse your command". App passwords never contain spaces.
+    """
+    return re.sub(r"[\s\u200b\u2060\ufeff]", "", value).strip("\"'")
 
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "")
 
@@ -36,20 +49,27 @@ DASHBOARD_USER = os.getenv("DASHBOARD_USER", "admin")
 DASHBOARD_PASS = os.getenv("DASHBOARD_PASS", "")  # blank = dashboard disabled (locked)
 
 # --- Email channel (SMTP). Leave blank to disable email; the app still runs. ---
-SMTP_HOST = os.getenv("SMTP_HOST", "")
+SMTP_HOST = _squash(os.getenv("SMTP_HOST", ""))
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
-SMTP_USER = os.getenv("SMTP_USER", "")
-SMTP_PASS = os.getenv("SMTP_PASS", "")
-EMAIL_FROM = os.getenv("EMAIL_FROM", "")  # e.g. "MM Freediving <hello@mmfreediving.com>"
+_smtp_user = os.getenv("SMTP_USER", "").strip()
+# Accept "Name <address>" too, in case EMAIL_FROM's value was pasted here.
+SMTP_USER = _squash(parseaddr(_smtp_user)[1] if "<" in _smtp_user else _smtp_user)
+SMTP_PASS = _squash(os.getenv("SMTP_PASS", ""))
+EMAIL_FROM = " ".join(os.getenv("EMAIL_FROM", "").split())  # e.g. "MM Freediving <hello@mmfreediving.com>"
 
 # --- Inbound email polling (IMAP). Reuses the SMTP_USER/SMTP_PASS login. ---
 # The poller reads unseen mail, runs it through the AI, and replies. On a
 # sleeping free tier it runs whenever the service is awake; a keep-alive ping
 # (see EMAIL_SETUP.md) keeps it running 24/7.
-IMAP_HOST = os.getenv("IMAP_HOST", "imap.gmail.com")
+IMAP_HOST = _squash(os.getenv("IMAP_HOST", "imap.gmail.com"))
 IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
 EMAIL_POLL_ENABLED = os.getenv("EMAIL_POLL_ENABLED", "true").lower() in ("1", "true", "yes", "on")
 EMAIL_POLL_INTERVAL = int(os.getenv("EMAIL_POLL_INTERVAL", "120"))  # seconds between polls
+# Mail that arrived longer ago than this is left alone, so switching the poller
+# on never answers an old backlog.
+EMAIL_MAX_AGE_HOURS = int(os.getenv("EMAIL_MAX_AGE_HOURS", "24"))
+# Most AI replies one address can get in 24 hours. Stops two bots emailing forever.
+EMAIL_MAX_REPLIES_PER_DAY = int(os.getenv("EMAIL_MAX_REPLIES_PER_DAY", "10"))
 
 # How many seconds the owner's forwarded phone rings before voicemail kicks in
 # (only relevant if you use Option A / <Dial> forwarding — see README)
