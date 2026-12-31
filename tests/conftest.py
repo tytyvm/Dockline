@@ -13,4 +13,5 @@ os.environ.update({
     "SMTP_HOST": "smtp.test", "SMTP_PORT": "587", "IMAP_HOST": "imap.test",
     "SMTP_USER": "biz@gmail.com", "SMTP_PASS": "abcdefghijklmnop",
     "EMAIL_FROM": "Biz <biz@gmail.com>", "EMAIL_POLL_ENABLED": "true",
+    "GMAIL_SCRIPT_URL": "", "GMAIL_SCRIPT_SECRET": "",
 })

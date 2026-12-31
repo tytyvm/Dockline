@@ -3,20 +3,13 @@
 Every 2 minutes the app checks the Gmail inbox, answers new customer emails with
 the AI, and marks each one read once the reply has actually been sent.
 
-## 1. Render plan
-Sending needs a **paid Render plan** (Starter or higher). Render's free plan blocks
-the ports email is sent through (25, 465 and 587), so on free the app can read mail
-but never reply. Details:
-https://render.com/articles/can-i-send-email-over-smtp-from-render
-
-## 2. Settings (Render → Environment)
+## 1. Settings (Render → Environment)
 ```
-SMTP_HOST  = smtp.gmail.com
 SMTP_USER  = mmfreediving@gmail.com
 SMTP_PASS  = the 16-letter Gmail app password (spaces are fine)
 EMAIL_FROM = MM Freediving <mmfreediving@gmail.com>
 ```
-Gmail requires `EMAIL_FROM` to be the Gmail address you log in with.
+These let the app read the inbox. `EMAIL_FROM` must be the same Gmail address.
 
 Optional, with their defaults:
 ```
@@ -26,6 +19,39 @@ EMAIL_MAX_AGE_HOURS       = 24     (older mail is never answered)
 EMAIL_MAX_REPLIES_PER_DAY = 10     (per address, stops two bots emailing forever)
 IMAP_HOST / IMAP_PORT     = imap.gmail.com / 993
 ```
+
+## 2. Sending
+Render's free plan
+[blocks normal email sending](https://render.com/articles/can-i-send-email-over-smtp-from-render),
+so pick one:
+
+### Free plan: a small Google script
+The script lives in your Google account and sends from your Gmail. Setup is once,
+about 5 minutes. Google limits a free Gmail account to about 100 emails a day this way.
+
+1. Signed in as **mmfreediving@gmail.com**, open https://script.google.com and click
+   **New project**.
+2. Delete what is there, paste all of [`google-script/Code.gs`](google-script/Code.gs)
+   and save.
+3. Choose `setup` in the function menu at the top and click **Run**. Google asks for
+   permission. It warns that the app isn't verified, because it is your own script:
+   click **Advanced**, then **Go to (project name)**, then **Allow**.
+4. The log at the bottom shows `GMAIL_SCRIPT_SECRET = ...`. Copy the value.
+5. Click **Deploy → New deployment**, choose type **Web app**, and set
+   **Execute as: Me** and **Who has access: Anyone**. Click **Deploy** and copy the
+   Web app URL, which ends in `/exec`. ("Anyone" only means Render can reach it.
+   Nothing is sent without the secret.)
+6. Add both in Render → Environment:
+   ```
+   GMAIL_SCRIPT_URL    = the URL ending in /exec
+   GMAIL_SCRIPT_SECRET = the value from step 4
+   ```
+
+Keep the secret private: anyone who has it can send email as you. After changing the
+script later, use **Deploy → Manage deployments → Edit → New version**.
+
+### Paid plan (Starter or higher): normal sending
+Set `SMTP_HOST = smtp.gmail.com` and leave the two `GMAIL_SCRIPT_` settings out.
 
 ## 3. Check it
 1. Open https://mmfreediving-backend.onrender.com/ and look at `email_inbound_poll`.

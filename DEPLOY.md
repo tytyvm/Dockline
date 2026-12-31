@@ -75,4 +75,4 @@ calls forward to the 561 number (carrier dial codes in README.md).
 > Verified. So you can test the call + voicemail flow now.
 
 ## 6. EMAIL
-See `EMAIL_SETUP.md`. Sending needs a paid Render plan.
+See `EMAIL_SETUP.md`. On Render's free plan, sending goes through a small Google script.

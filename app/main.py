@@ -422,7 +422,7 @@ def health() -> dict:
         "channels": {
             "chat": "on",  # always available; depends only on the AI brain
             "sms_voice": "on" if sms.is_configured() else "off (Twilio not configured)",
-            "email": "on" if email_channel.is_configured() else "off (SMTP not configured)",
+            "email": "on" if email_channel.is_configured() else "off (email not configured)",
             "email_inbound_poll": email_poller.status(),
             "ai_brain": "on" if ai.is_configured() else "off (ANTHROPIC_API_KEY not set)",
         },
