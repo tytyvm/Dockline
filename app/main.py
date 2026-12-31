@@ -308,7 +308,7 @@ async def inbound_email(request: Request, background: BackgroundTasks,
 
 
 # ===========================================================================
-# CHANNEL: Voice  (every call here is, by definition, a missed call)
+# CHANNEL: Voice  (rings the owner first; Dockline takes the calls they miss)
 # ===========================================================================
 
 @app.post("/voice")
@@ -318,6 +318,63 @@ async def voice(request: Request, background: BackgroundTasks) -> Response:
         return Response(status_code=403)
 
     caller = form.get("From", "")
+    # ForwardedFrom means the call already rang the owner's phone, and ringing it
+    # again could send the call round in circles.
+    if (config.RING_OWNER_FIRST and config.OWNER_PHONE_NUMBER
+            and caller != config.OWNER_PHONE_NUMBER and form.get("ForwardedFrom", "") in ("", form.get("To", ""))):
+        vr = VoiceResponse()
+        dial = vr.dial(
+            answer_on_bridge=True,  # the caller hears ringing until the owner accepts
+            timeout=config.RING_TIMEOUT_SECONDS,
+            action=f"{config.PUBLIC_BASE_URL}/voice/dialed",
+            # Show the customer's number, or ours if theirs is hidden.
+            caller_id=caller if _is_us_number(caller) else config.TWILIO_PHONE_NUMBER,
+        )
+        dial.number(config.OWNER_PHONE_NUMBER, url=f"{config.PUBLIC_BASE_URL}/voice/screen")
+        return Response(content=str(vr), media_type="application/xml")
+    return _answer_missed_call(caller, background)
+
+
+@app.post("/voice/screen")
+async def voice_screen(request: Request) -> Response:
+    """Played to the owner only, before they are connected. Their mobile voicemail can't
+    press a key, so it never takes the customer's call."""
+    form = dict((await request.form()).items())
+    if not await _verify_twilio(request, form):
+        return Response(status_code=403)
+    vr = VoiceResponse()
+    gather = vr.gather(num_digits=1, timeout=4, action=f"{config.PUBLIC_BASE_URL}/voice/accept")
+    for _ in range(2):
+        gather.say(f"Call for {config.BUSINESS_NAME}. Press any key to answer.", voice="Polly.Matthew")
+        gather.pause(length=1)
+    vr.hangup()
+    return Response(content=str(vr), media_type="application/xml")
+
+
+@app.post("/voice/accept")
+async def voice_accept(request: Request) -> Response:
+    """The owner pressed a key. An empty answer lets Twilio connect the two."""
+    form = dict((await request.form()).items())
+    if not await _verify_twilio(request, form):
+        return Response(status_code=403)
+    return Response(content=str(VoiceResponse()), media_type="application/xml")
+
+
+@app.post("/voice/dialed")
+async def voice_dialed(request: Request, background: BackgroundTasks) -> Response:
+    """Ringing the owner is over: either they talked, or Dockline takes the call."""
+    form = dict((await request.form()).items())
+    if not await _verify_twilio(request, form):
+        return Response(status_code=403)
+    # DialCallStatus also says "completed" when only the owner's voicemail picked up.
+    if form.get("DialBridged", "").lower() == "true":
+        vr = VoiceResponse()
+        vr.hangup()
+        return Response(content=str(vr), media_type="application/xml")
+    return _answer_missed_call(form.get("From", ""), background)
+
+
+def _answer_missed_call(caller: str, background: BackgroundTasks) -> Response:
     logger.info("Missed call from %s", caller)
     if caller != config.OWNER_PHONE_NUMBER:
         background.add_task(handle_missed_call, caller)

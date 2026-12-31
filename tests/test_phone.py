@@ -28,6 +28,8 @@ def phone(monkeypatch):
     monkeypatch.setattr(sms, "_twilio", FakeTwilio)
     monkeypatch.setattr(config, "PUBLIC_BASE_URL", BASE)
     monkeypatch.setattr(config, "OWNER_PHONE_NUMBER", OWNER)
+    monkeypatch.setattr(config, "TWILIO_PHONE_NUMBER", "+15615550100")
+    monkeypatch.setattr(config, "RING_OWNER_FIRST", False)
     monkeypatch.setattr(config, "TEXTING_LIVE", True)
     monkeypatch.setattr(email_channel, "send_email",
                         lambda to, body, subject=None, **kw: alerts.append((subject, body)) or True)
@@ -128,7 +130,7 @@ def test_blocked_text_alerts_with_reason(phone):
 
 def test_unsigned_requests_are_refused(phone):
     client = TestClient(main.app)
-    for path in ("/voice", "/voice/done", "/voice/keys", "/voice/transcription", "/sms", "/sms/status"):
+    for path in ("/voice", "/voice/done", "/voice/keys", "/voice/screen", "/voice/accept", "/voice/dialed", "/voice/transcription", "/sms", "/sms/status"):
         assert client.post(path, data={"From": CALLER}).status_code == 403
 
 
@@ -180,3 +182,43 @@ def test_contact_form_refuses_bad_input_and_floods(phone, monkeypatch):
     assert not phone[2]
     monkeypatch.setattr(config, "CONTACT_DAILY_LIMIT", 0)
     assert client.post("/contact", json=FORM).status_code == 429
+
+
+@pytest.fixture
+def ring_first(phone, monkeypatch):
+    monkeypatch.setattr(config, "RING_OWNER_FIRST", True)
+    return phone
+
+
+def test_owner_cell_rings_before_dockline_answers(ring_first):
+    post, _, alerts = ring_first
+    answer = post("/voice").text
+    assert f">{OWNER}</Number>" in answer and f'callerId="{CALLER}"' in answer
+    assert "<Record" not in answer and not alerts
+    assert 'callerId="+15615550100"' in post("/voice", From="anonymous").text
+
+
+def test_owner_must_press_a_key_to_be_connected(ring_first):
+    post, _, _ = ring_first
+    screen = post("/voice/screen", To=OWNER).text
+    assert "/voice/accept" in screen and screen.index("</Gather>") < screen.index("<Hangup")
+    assert "Hangup" not in post("/voice/accept", To=OWNER, Digits="1").text
+
+
+def test_answered_call_ends_without_alerts(ring_first):
+    post, _, alerts = ring_first
+    answer = post("/voice/dialed", DialCallStatus="completed", DialBridged="true").text
+    assert "<Record" not in answer and "<Hangup" in answer and not alerts
+
+
+@pytest.mark.parametrize("status", ["no-answer", "busy", "failed", "completed"])
+def test_unanswered_call_goes_to_dockline(ring_first, status):
+    post, _, alerts = ring_first  # "completed" but not bridged: the owner's voicemail
+    assert "<Record" in post("/voice/dialed", DialCallStatus=status, DialBridged="false").text
+    assert "Missed call" in alerts[0][0]
+
+
+def test_calls_that_would_loop_skip_the_ringing(ring_first):
+    post, _, _ = ring_first
+    assert "<Dial" not in post("/voice", From=OWNER).text
+    assert "<Dial" not in post("/voice", ForwardedFrom=OWNER).text
