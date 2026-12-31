@@ -25,11 +25,12 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, R
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.staticfiles import StaticFiles
 from twilio.request_validator import RequestValidator
 from twilio.twiml.voice_response import VoiceResponse
 from twilio.twiml.messaging_response import MessagingResponse
 
-from app import ai, config, database, sms, email_channel, email_poller
+from app import ai, config, database, demo, sms, email_channel, email_poller
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -46,6 +47,10 @@ app.add_middleware(
 )
 
 database.init_db()
+
+# The Dockline sales site (static files in site/) and the API behind its demo.
+app.include_router(demo.router)
+app.mount("/site", StaticFiles(directory=Path(__file__).parent.parent / "site", html=True), name="site")
 
 _validator = RequestValidator(config.TWILIO_AUTH_TOKEN)
 

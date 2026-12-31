@@ -71,6 +71,12 @@ EMAIL_MAX_AGE_HOURS = int(os.getenv("EMAIL_MAX_AGE_HOURS", "24"))
 # Most AI replies one address can get in 24 hours. Stops two bots emailing forever.
 EMAIL_MAX_REPLIES_PER_DAY = int(os.getenv("EMAIL_MAX_REPLIES_PER_DAY", "10"))
 
+# --- Dockline sales site (/site) ---
+# Most live AI replies the public demo gives per day, across all visitors.
+DEMO_DAILY_LIMIT = int(os.getenv("DEMO_DAILY_LIMIT", "300"))
+# Where enquiries from the site are emailed. Defaults to the business mailbox.
+LEAD_EMAIL = _squash(os.getenv("LEAD_EMAIL", "")) or SMTP_USER
+
 # How many seconds the owner's forwarded phone rings before voicemail kicks in
 # (only relevant if you use Option A / <Dial> forwarding — see README)
 RING_TIMEOUT_SECONDS = 20

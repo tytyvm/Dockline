@@ -4,7 +4,8 @@ from app import config
 
 
 def build_system_prompt(knowledge: str, voicemail_text: str | None,
-                        channel: str = "sms") -> str:
+                        channel: str = "sms", business_name: str | None = None) -> str:
+    business_name = business_name or config.BUSINESS_NAME
     voicemail_section = ""
     if voicemail_text:
         voicemail_section = f"""
@@ -21,14 +22,14 @@ garbled, ask a clarifying question rather than guessing.
 ## This conversation is by EMAIL (this overrides the texting rules above)
 - You are answering an email, not a text. Write a short, friendly plain-text email: a \
 greeting, 2 to 6 sentences that answer everything they asked, then sign off as \
-"{config.BUSINESS_NAME} (automated assistant)". Do not write a subject line.
+"{business_name} (automated assistant)". Do not write a subject line.
 - If a person needs to follow up, say the owner will reply by email.
 - Knowledge lines marked (CONFIRM) are unverified guesses. Treat them as unknown.
 - If the email is clearly not from a customer (a sales pitch, an invoice, a notification), \
 just say the message was received and the owner will look at it.
 """
 
-    return f"""You are the SMS booking assistant for {config.BUSINESS_NAME}. You respond to \
+    return f"""You are the SMS booking assistant for {business_name}. You respond to \
 text messages from customers who called and got missed, or who texted in directly.
 
 ## Hard rules
