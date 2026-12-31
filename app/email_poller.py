@@ -155,14 +155,18 @@ def _process_one(uid: bytes, sender: str, msg: Message, body: str) -> str:
         if convo["opted_out"]:
             return "ignored"
         _record_customer_message(sender, f"(subject: {subject})\n{body}" if subject else body)
+        database.set_email_thread(sender, msg.get("Message-ID"), subject)
 
         if convo["ai_paused"]:
-            sms.notify_owner(f"📧 Email from {sender} (AI paused): \"{body[:200]}\"")
+            database.set_needs_owner(sender, "New message for you", channel="email")
+            sms.alert_owner(f"{sender} emailed you again",
+                            f"📧 {sender} (assistant paused): \"{body[:500]}\"")
             return "needs_person"
 
         day_ago = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
         sent = database.count_messages_since(sender, "assistant", day_ago, channel="email")
         if sent >= config.EMAIL_MAX_REPLIES_PER_DAY:
+            database.set_needs_owner(sender, "Daily reply limit reached", channel="email")
             sms.notify_owner(f"⚠️ {sender} reached today's AI email limit — please check that thread.")
             return "needs_person"
 
@@ -185,6 +189,7 @@ def _process_one(uid: bytes, sender: str, msg: Message, body: str) -> str:
     del _drafts[uid]
     database.add_message(sender, "assistant", reply, channel="email")
     if ai_failed:
+        database.set_needs_owner(sender, "Assistant couldn't answer", channel="email")
         sms.notify_owner(f"⚠️ AI couldn't answer an email from {sender} — please follow up.")
         return "needs_person"
     sms.notify_owner(f"📧 New email lead from {sender}. I replied — watch this thread.")

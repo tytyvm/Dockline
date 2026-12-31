@@ -113,6 +113,28 @@
   btn.addEventListener("click", toggle);
   panel.querySelector(".dl-x").addEventListener("click", toggle);
 
+  // Messages the business owner types on the Dockline dashboard. Only visitors who
+  // have written something are checked, and only while the page is on screen.
+  var SEEN = "dockline_last_owner_message", WROTE = "dockline_wrote";
+  var checking = false;
+  async function checkOwner() {
+    if (checking || document.hidden || !localStorage.getItem(WROTE)) return;
+    checking = true;
+    try {
+      var res = await fetch(API.replace(/\/$/, "") + "/updates?session_id=" + encodeURIComponent(sessionId) +
+        "&after=" + (localStorage.getItem(SEEN) || 0));
+      var fresh = res.ok ? (await res.json()).messages : [];
+      if (fresh.length && !panel.classList.contains("open")) toggle();
+      fresh.forEach(function (m) {
+        bubble(m.body, "in");
+        localStorage.setItem(SEEN, m.id);
+      });
+    } catch (e) { /* try again next time */ }
+    checking = false;
+  }
+  setInterval(checkOwner, 6000);
+  checkOwner();
+
   async function send() {
     var text = input.value.trim();
     if (!text) return;
@@ -124,11 +146,14 @@
       var res = await fetch(API, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId, message: text })
+        body: JSON.stringify({ session_id: sessionId, message: text, live: true })
       });
       var data = await res.json();
       typing(false);
-      bubble(data.reply || "Sorry, something went wrong \u2014 please try again.", "in");
+      localStorage.setItem(WROTE, "1");
+      // An empty reply means the owner is answering this chat in person.
+      if (data.reply !== "") bubble(data.reply || "Sorry, something went wrong \u2014 please try again.", "in");
+      checkOwner();
     } catch (e) {
       typing(false);
       bubble("I couldn't reach the server. Please try again in a moment.", "in");

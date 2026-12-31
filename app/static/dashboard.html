@@ -1,137 +1,340 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Dockline — Dashboard</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dockline Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffcd3c'/%3E%3Cpath d='M5 11h22M12 11v13M20 11v13M8 24h16' stroke='%23062a30' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&family=Gabarito:wght@700;800&display=swap">
 <style>
-  :root{
-    --ink:#07171E; --ink-2:#0d2733; --panel:#ffffff; --bg:#eef2f4;
-    --line:#dce3e7; --muted:#64757d; --text:#17242b;
-    --glass:#16a57c; --glass-soft:#e6f6f0; --accent:#0b6ea8;
-    --sms:#16a57c; --chat:#0b6ea8; --email:#8a5cf6; --fb:#1877f2;
-  }
-  *{box-sizing:border-box;margin:0;padding:0}
-  body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
-  .top{background:var(--ink);color:#fff;height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 20px}
-  .brand{font-weight:700;font-size:17px;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
-  .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--glass)}
-  .top .biz{font-size:13px;color:#9fb4bd}
-  .stats{display:flex;gap:10px;padding:14px 20px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}
-  .stat{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px;min-width:96px}
-  .stat .n{font-size:22px;font-weight:700;line-height:1}
-  .stat .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:4px}
-  .wrap{display:flex;height:calc(100vh - 56px - 61px)}
-  .list{width:380px;max-width:42%;border-right:1px solid var(--line);overflow-y:auto;background:var(--panel)}
-  .row{padding:13px 16px;border-bottom:1px solid var(--line);cursor:pointer;transition:background .12s}
-  .row:hover{background:#f5f8f9}
-  .row.active{background:var(--glass-soft)}
-  .row .r1{display:flex;align-items:center;gap:8px;justify-content:space-between}
-  .who{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .time{font-size:11px;color:var(--muted);flex:none}
-  .snip{font-size:13px;color:var(--muted);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .badge{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 7px;border-radius:5px;color:#fff;flex:none}
-  .b-sms{background:var(--sms)} .b-chat{background:var(--chat)} .b-email{background:var(--email)} .b-fb{background:var(--fb)}
-  .flag{font-size:10px;font-weight:700;padding:2px 6px;border-radius:5px;flex:none}
-  .flag.paused{background:#fff4e5;color:#b25e00} .flag.opted{background:#fde8e8;color:#b42318}
-  .thread{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
-  .thead{padding:14px 20px;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px}
-  .thead .who{font-size:16px}
-  .msgs{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:10px}
-  .msg{max-width:72%;padding:10px 13px;border-radius:14px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}
-  .m-customer{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px}
-  .m-assistant{align-self:flex-end;background:var(--glass);color:#042b21;border-bottom-right-radius:4px}
-  .m-owner{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:4px}
-  .m-system{align-self:center;background:#e9eef1;color:var(--muted);font-size:12px;border-radius:20px;padding:5px 12px}
-  .mrole{font-size:10px;text-transform:uppercase;letter-spacing:.05em;opacity:.6;margin-bottom:3px}
-  .mtime{font-size:10px;opacity:.5;margin-top:4px}
-  .empty{margin:auto;color:var(--muted);text-align:center;padding:40px}
-  .empty h3{font-weight:600;margin-bottom:6px;color:var(--text)}
-  .refresh{background:rgba(255,255,255,.12);border:none;color:#fff;font-size:12px;padding:6px 12px;border-radius:7px;cursor:pointer}
-  .refresh:hover{background:rgba(255,255,255,.2)}
+:root{color-scheme:light;--sun:#ffcd3c;--sun2:#fff3cf;--sea:#0b6e75;--deep:#073b42;--buoy:#c23320;--ink:#062a30;--soft:#3d5b60;--line:#cfdcdd;--mist:#eef6f5}
+*{box-sizing:border-box;min-width:0;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:#fff;color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif}
+h1,h2,.logo{font-family:Gabarito,Figtree,system-ui,sans-serif;font-weight:800;line-height:1.1;letter-spacing:-.01em}
+[hidden]{display:none!important}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--buoy);outline-offset:2px;border-radius:6px}
+.btn{min-height:44px;padding:8px 18px;border:0;border-radius:12px;background:var(--sea);color:#fff;font-weight:700}
+.btn:hover{background:var(--deep)}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.line{background:none;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}
+.btn.line:hover{box-shadow:inset 0 0 0 2px var(--ink)}
+
+header{background:var(--sun);padding:0 20px;display:flex;align-items:center;gap:8px 18px;flex:none;min-height:60px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:9px;font-size:23px}
+#biz{font-weight:600}
+#channels{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;font-weight:600;list-style:none;padding:0}
+#channels li::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--sea)}
+#channels li.off::before{background:none;box-shadow:inset 0 0 0 2px var(--ink)}
+#problem{background:var(--buoy);color:#fff;padding:8px 20px;font-weight:600;flex:none}
+
+main{flex:1;display:grid;grid-template-columns:minmax(300px,390px) 1fr;min-height:0}
+#side{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.tools{padding:16px 16px 12px;border-bottom:1px solid var(--line);flex:none}
+.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tabs button{flex:1;min-height:44px;border:0;border-radius:12px;background:var(--mist);font-weight:700}
+.tabs button[aria-pressed=true]{background:var(--deep);color:#fff}
+#find{width:100%;min-height:44px;padding:8px 14px;border:2px solid var(--line);border-radius:12px;background:#fff}
+#stats{font-size:14px;color:var(--soft);margin-top:10px}
+#list{overflow-y:auto;flex:1;list-style:none;padding:0}
+.item{display:block;width:100%;text-align:left;padding:13px 16px;border:0;border-bottom:1px solid var(--line);background:none}
+.item:hover{background:var(--mist)}
+.item[aria-current=true]{background:var(--mist);box-shadow:inset 4px 0 0 var(--sea)}
+.item:focus-visible{outline-offset:-3px}
+.line1{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.line1 b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.line1 time{font-size:13px;color:var(--soft);flex:none}
+.snip{color:var(--soft);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta{font-size:13px;color:var(--soft);display:flex;gap:8px;align-items:center;margin-top:3px}
+.need{background:var(--sun);color:var(--ink);font-weight:700;padding:1px 9px;border-radius:8px}
+.empty{padding:44px 24px;text-align:center;color:var(--soft);margin:auto;max-width:44ch}
+.empty h2{color:var(--ink);font-size:22px;margin-bottom:6px}
+
+#thread{display:flex;flex-direction:column;min-height:0;background:var(--mist)}
+#head{background:#fff;border-bottom:1px solid var(--line);padding:12px 20px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;flex:none}
+#head .name{flex:1 1 200px}
+#head h1{font-size:22px;overflow-wrap:anywhere}
+#head p{font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+#back{display:none;border:0;background:none;min-width:44px;min-height:44px;font-size:24px;margin-left:-12px}
+#call{display:inline-flex;align-items:center;text-decoration:none}
+#why{background:var(--sun2);padding:10px 20px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);flex:none}
+#log{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px;min-height:0}
+.msg{max-width:min(74%,60ch);padding:10px 14px;border-radius:16px;background:#fff;border:1px solid var(--line);align-self:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg small{display:block;font-size:13px;color:var(--soft)}
+.msg .subject{font-weight:700;display:block}
+.msg.assistant{align-self:flex-end;background:#d3e9e7;border-color:#d3e9e7}
+.msg.owner{align-self:flex-end;background:var(--sea);border-color:var(--sea);color:#fff}
+.msg.owner small{color:#e3f1f0}
+.note{align-self:center;text-align:center;font-size:14px;color:var(--soft);max-width:60ch;overflow-wrap:anywhere}
+.note a{color:var(--sea);font-weight:600}
+#reply{background:#fff;border-top:1px solid var(--line);padding:12px 20px 14px;flex:none}
+#reply .row{display:flex;gap:10px;align-items:flex-end}
+#text{flex:1;min-height:48px;max-height:180px;padding:11px 14px;border:2px solid var(--line);border-radius:12px;resize:none;background:#fff}
+#reply .btn{min-height:48px}
+#mode{font-size:14px;color:var(--soft);display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.link{border:0;background:none;padding:6px 0;color:var(--sea);font-weight:700;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+#error{color:var(--buoy);font-weight:600;font-size:15px;margin-top:8px}
+@media(max-width:800px){
+  header{padding:8px 16px}
+  #channels{margin-left:0;width:100%;font-size:13px}
+  main{grid-template-columns:1fr}
+  #side{border:0}
+  #thread{display:none}
+  body.open #side,body.open header{display:none}
+  body.open #thread{display:flex}
+  #back{display:block}
+  #head,#reply,#why{padding-left:16px;padding-right:16px}
+  #log{padding:16px}
+  .msg{max-width:86%}
+}
 </style>
 </head>
 <body>
-  <div class="top">
-    <div class="brand"><span class="dot"></span> Dockline</div>
-    <div style="display:flex;align-items:center;gap:14px">
-      <span class="biz" id="biz"></span>
-      <button class="refresh" onclick="load()">↻ Refresh</button>
+<header>
+  <span class="logo"><svg width="27" height="27" viewBox="0 0 32 32" aria-hidden="true"><path d="M4 10h24M12 10v14M20 10v14M7 25h18" stroke="#062a30" stroke-width="4.5" stroke-linecap="round"/></svg>Dockline</span>
+  <span id="biz"></span>
+  <ul id="channels" aria-label="What's switched on"></ul>
+</header>
+<p id="problem" role="alert" hidden></p>
+<main>
+  <section id="side" aria-label="Conversations">
+    <div class="tools">
+      <div class="tabs"><button id="t-need" aria-pressed="false">Needs you</button><button id="t-all" aria-pressed="true">Everyone</button></div>
+      <input id="find" type="search" placeholder="Search by name, number or email" aria-label="Search conversations">
+      <p id="stats"></p>
     </div>
-  </div>
-  <div class="stats" id="stats"></div>
-  <div class="wrap">
-    <div class="list" id="list"></div>
-    <div class="thread">
-      <div class="thead" id="thead" style="display:none"></div>
-      <div class="msgs" id="msgs"><div class="empty"><h3>Select a conversation</h3><p>Pick a thread on the left to read it.</p></div></div>
+    <ul id="list"></ul>
+  </section>
+  <section id="thread" aria-label="Conversation">
+    <div class="empty" id="none"><h2>Pick a conversation</h2><p>You can read what Dockline said, step in yourself, and hand it back when you're done.</p></div>
+    <div id="head" hidden>
+      <button id="back" aria-label="Back to conversations">&larr;</button>
+      <div class="name"><h1 id="who"></h1><p id="where"></p></div>
+      <a class="btn" id="call">Call</a>
     </div>
-  </div>
-
+    <div id="why" hidden><span id="reason"></span><button class="btn line" id="done">Mark as done</button></div>
+    <div id="log" role="log" tabindex="0" aria-label="Messages" hidden></div>
+    <form id="reply" hidden>
+      <div id="mode"><span id="state"></span><button type="button" class="link" id="toggle"></button></div>
+      <div class="row" id="box"><textarea id="text" rows="1" maxlength="5000" aria-label="Your reply"></textarea><button class="btn" id="send">Send</button></div>
+      <p id="error" role="alert" hidden></p>
+    </form>
+  </section>
+</main>
 <script>
-const CH = {sms:'b-sms', chat:'b-chat', email:'b-email', fb:'b-fb'};
-let threads = [], activeId = null;
+const $ = id => document.getElementById(id);
+const CHANNEL = {sms: 'Phone', chat: 'Website chat', email: 'Email', fb: 'Messenger', lead: 'Sales enquiry'};
+let threads = [], open = null, tab = null, shown = '', drafts = {};
 
-function fmtTime(iso){
-  if(!iso) return '';
-  const d = new Date(iso), now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  return sameDay ? d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})
-                 : d.toLocaleDateString([], {month:'short', day:'numeric'});
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
 }
-function esc(s){return (s||'').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+function phone(n) {
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(n);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : n;
+}
+function name(t) {
+  if (t.display_name) return t.display_name;
+  return t.channel === 'chat' ? 'Website visitor ' + t.sender_id.slice(-4) : phone(t.sender_id);
+}
+function when(iso, full) {
+  const d = new Date(iso), time = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  if (d.toDateString() === new Date().toDateString()) return time;
+  const day = d.toLocaleDateString([], {month: 'short', day: 'numeric'});
+  return full ? `${day}, ${time}` : day;
+}
+// Stored notes look like "[Missed call received]"; form messages like "[Website form from Ann] Hi".
+const plain = s => (s || '').replace(/^\(subject: (.*)\)\n/, '$1: ').replace(/^\[Website form from .*?\] ?/, '').replace(/^\[([\s\S]*)\]$/, '$1');
 
-async function load(){
-  const r = await fetch('/api/threads');
-  if(!r.ok){ document.getElementById('list').innerHTML = '<div class="empty">Could not load (auth?)</div>'; return; }
-  const data = await r.json();
-  renderStats(data.stats);
-  threads = data.threads;
-  renderList();
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {
+    method: 'POST', body: JSON.stringify(body),
+    headers: {'Content-Type': 'application/json', 'X-Dockline': 'dashboard'},
+  });
+  if (r.ok) return r.json();
+  const detail = (await r.json().catch(() => ({}))).detail;
+  throw new Error(typeof detail === 'string' ? detail : 'Something went wrong. Please try again.');
 }
-function renderStats(s){
-  const parts = [`<div class="stat"><div class="n">${s.total}</div><div class="l">Conversations</div></div>`,
-                 `<div class="stat"><div class="n">${s.new_today}</div><div class="l">New today</div></div>`];
-  for(const [ch,n] of Object.entries(s.by_channel||{})){
-    parts.push(`<div class="stat"><div class="n">${n}</div><div class="l">${ch}</div></div>`);
+
+async function load() {
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+  const week = new Date(Date.now() - 7 * 864e5);
+  try {
+    const d = await api(`/api/threads?today=${midnight.toISOString()}&week=${week.toISOString()}`);
+    threads = d.threads;
+    $('problem').hidden = true;
+    const n = d.stats.needs_you;
+    if (tab === null) tab = n ? 'need' : 'all';
+    $('t-need').textContent = n ? `Needs you (${n})` : 'Needs you';
+    document.title = (n ? `(${n}) ` : '') + 'Dockline Dashboard';
+    const s = d.stats;
+    $('stats').textContent = `${s.new_today} new today. Dockline sent ${s.ai_replies_week} ${s.ai_replies_week === 1 ? 'reply' : 'replies'} in the last 7 days.`;
+    drawList();
+  } catch (e) {
+    $('problem').textContent = "Can't reach Dockline right now. What you see may be out of date. Trying again shortly.";
+    $('problem').hidden = false;
   }
-  document.getElementById('stats').innerHTML = parts.join('');
 }
-function renderList(){
-  const el = document.getElementById('list');
-  if(!threads.length){ el.innerHTML = '<div class="empty"><h3>No conversations yet</h3><p>They’ll appear here as people reach out.</p></div>'; return; }
-  el.innerHTML = threads.map(t => {
-    const name = esc(t.display_name || t.sender_id);
-    const snip = (t.last_role==='assistant'?'You: ':t.last_role==='owner'?'You: ':'') + esc(t.last_body||'');
-    const flags = (t.ai_paused?'<span class="flag paused">paused</span>':'') + (t.opted_out?'<span class="flag opted">opted out</span>':'');
-    return `<div class="row ${t.id===activeId?'active':''}" onclick="openThread(${t.id})">
-      <div class="r1"><span class="who">${name}</span><span class="time">${fmtTime(t.updated_at)}</span></div>
-      <div class="r1" style="margin-top:5px"><span class="badge ${CH[t.channel]||'b-chat'}">${t.channel}</span>${flags}
-        <span class="snip" style="flex:1">${snip}</span></div>
-    </div>`;
-  }).join('');
+
+function drawList() {
+  $('t-need').setAttribute('aria-pressed', tab === 'need');
+  $('t-all').setAttribute('aria-pressed', tab !== 'need');
+  const q = $('find').value.trim().toLowerCase(), digits = q.replace(/\D/g, '');
+  const rows = threads.filter(t => (q || tab !== 'need' || t.needs_owner) && (!q ||
+    `${name(t)} ${t.sender_id} ${t.last_body || ''}`.toLowerCase().includes(q) ||
+    (digits.length > 2 && /^[\d\s()+.-]+$/.test(q) && t.sender_id.includes(digits))));
+  const focused = document.activeElement && document.activeElement.dataset.id;
+  $('list').replaceChildren(...rows.map(t => {
+    const b = el('button', 'item'), top = el('span', 'line1');
+    b.dataset.id = t.id;
+    if (t.id === open) b.setAttribute('aria-current', 'true');
+    top.append(el('b', '', name(t)), el('time', '', when(t.updated_at)));
+    const by = {assistant: 'Dockline: ', owner: 'You: '}[t.last_role] || '';
+    const meta = el('div', 'meta');
+    if (t.needs_owner) meta.append(el('span', 'need', t.needs_owner));
+    meta.append(el('span', '', CHANNEL[t.channel] || t.channel));
+    if (t.opted_out) meta.append(el('span', '', 'Opted out'));
+    else if (t.ai_paused) meta.append(el('span', '', 'Assistant paused'));
+    b.append(top, el('div', 'snip', by + plain(t.last_body)), meta);
+    b.onclick = () => show(t.id);
+    const li = el('li'); li.append(b);
+    return li;
+  }));
+  if (focused) { const b = document.querySelector(`[data-id="${focused}"]`); if (b) b.focus(); }
+  if (!rows.length) {
+    const box = el('li', 'empty');
+    const [h, p] = q ? ['No matches', 'Try part of a name, phone number or email address.']
+      : tab === 'need' ? ['Nobody is waiting for you', 'Missed calls, voicemails, website forms and anything Dockline hands over will show up here.']
+      : ['No conversations yet', "They'll appear here as customers get in touch."];
+    box.append(el('h2', '', h), el('p', '', p));
+    $('list').append(box);
+  }
 }
-async function openThread(id){
-  activeId = id; renderList();
-  const t = threads.find(x=>x.id===id);
-  const thead = document.getElementById('thead');
-  thead.style.display = 'flex';
-  thead.innerHTML = `<span class="badge ${CH[t.channel]||'b-chat'}">${t.channel}</span>
-    <span class="who">${esc(t.display_name||t.sender_id)}</span>
-    <span class="time" style="margin-left:auto">${t.msg_count} messages</span>`;
-  const r = await fetch('/api/threads/'+id);
-  const data = await r.json();
-  const m = document.getElementById('msgs');
-  if(!data.messages.length){ m.innerHTML='<div class="empty">No messages.</div>'; return; }
-  m.innerHTML = data.messages.map(msg => {
-    if(msg.role==='system') return `<div class="msg m-system">${esc(msg.body)}</div>`;
-    return `<div class="msg m-${msg.role}"><div class="mrole">${msg.role}</div>${esc(msg.body)}<div class="mtime">${fmtTime(msg.created_at)}</div></div>`;
-  }).join('');
-  m.scrollTop = m.scrollHeight;
+
+function bubble(m) {
+  const voicemail = /^\[Voicemail transcript: ([\s\S]*)\]$/.exec(m.body);
+  if (m.role === 'system' && !voicemail) {
+    const n = el('p', 'note');
+    plain(m.body).split(/(https:\/\/\S+)/).forEach(part => {
+      if (!part.startsWith('https://')) return n.append(part);
+      const a = el('a', '', 'Listen'); a.href = part; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      n.append(a);
+    });
+    n.append(' · ' + when(m.created_at, true));
+    return n;
+  }
+  const b = el('div', 'msg ' + (voicemail ? 'customer' : m.role));
+  let body = voicemail ? voicemail[1] : m.body, subject = /^\(subject: (.*)\)\n/.exec(body), form = /^\[Website form from .*?\] ?/.exec(body);
+  if (subject) { b.append(el('span', 'subject', subject[1])); body = body.slice(subject[0].length); }
+  if (voicemail) b.append(el('span', 'subject', 'Voicemail'));
+  if (form) { b.append(el('span', 'subject', 'Website form')); body = body.slice(form[0].length) || '(no question)'; }
+  const by = {assistant: 'Dockline', owner: 'You'}[m.role];
+  b.append(body, el('small', '', (by ? by + ' · ' : '') + when(m.created_at, true)));
+  return b;
 }
-fetch('/').then(r=>r.json()).then(d=>{document.getElementById('biz').textContent = d.business||'';});
+
+function show(id) {
+  if (open) drafts[open] = $('text').value;
+  open = id; shown = '';
+  $('text').value = drafts[id] || '';
+  $('error').hidden = true;
+  $('log').replaceChildren();
+  document.body.classList.add('open');
+  grow(); drawList(); refresh();
+}
+
+async function refresh() {
+  const id = open;
+  if (!id) return;
+  let d;
+  try { d = await api('/api/threads/' + id); }
+  catch (e) { if (id === open) fail(e.message); return; }
+  if (id !== open) return;
+  const t = d.thread, key = JSON.stringify(d);
+  if (key === shown) return;
+  shown = key;
+  $('none').hidden = true;
+  ['head', 'log', 'reply'].forEach(x => $(x).hidden = false);
+  $('who').textContent = name(t);
+  const contact = t.channel === 'chat' ? '' : phone(t.sender_id);
+  $('where').textContent = [CHANNEL[t.channel] || t.channel, contact === name(t) ? '' : contact].filter(Boolean).join(' · ');
+  const left = d.messages.map(m => /^\[Phone: (.*)\]$/.exec(m.body)).filter(Boolean).pop();
+  const number = t.channel === 'sms' ? t.sender_id : left ? left[1] : '';
+  $('call').hidden = !number;
+  $('call').href = 'tel:' + number.replace(/[^\d+]/g, '');
+  $('why').hidden = !t.needs_owner;
+  $('reason').textContent = t.needs_owner || '';
+  const log = $('log'), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const first = !log.childElementCount;
+  log.replaceChildren(...d.messages.map(bubble));
+  if (first || atEnd) log.scrollTop = log.scrollHeight;
+  const blocked = d.no_reply_reason;
+  $('box').hidden = !!blocked;
+  $('toggle').hidden = !!t.opted_out || (!!blocked && !t.ai_paused);
+  $('toggle').textContent = t.ai_paused ? 'Hand back to Dockline' : 'Pause Dockline here';
+  $('toggle').dataset.pause = t.ai_paused ? '' : '1';
+  $('state').textContent = blocked || (t.ai_paused
+    ? "Dockline is paused here, so you're answering this one."
+    : 'Dockline is answering. If you reply, it pauses here.');
+  $('text').placeholder = {email: 'Write an email reply', sms: 'Write a text'}[t.channel] || 'Write a reply';
+}
+
+function fail(message) { $('error').textContent = message; $('error').hidden = false; }
+function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 4 + 'px'; }
+async function act(button, path, body) {
+  const id = open;
+  button.disabled = true;
+  $('error').hidden = true;
+  let ok = true;
+  try { await api(`/api/threads/${id}/${path}`, body); }
+  catch (e) { ok = false; if (id === open) fail(e.message); }
+  button.disabled = false;
+  await Promise.all([load(), refresh()]);
+  return ok;
+}
+
+$('reply').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('text').value.trim(), id = open;
+  if (!text || $('send').disabled) return;
+  $('send').textContent = 'Sending';
+  $('text').readOnly = true;
+  const ok = await act($('send'), 'reply', {text});
+  $('send').textContent = 'Send';
+  $('text').readOnly = false;
+  if (!ok) return;
+  drafts[id] = '';
+  if (id === open) { $('text').value = ''; grow(); $('log').scrollTop = $('log').scrollHeight; }
+};
+$('toggle').onclick = e => act(e.target, 'assistant', {paused: !!e.target.dataset.pause});
+$('done').onclick = e => act(e.target, 'done', {});
+$('text').oninput = grow;
+$('text').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('reply').requestSubmit(); };
+$('find').oninput = drawList;
+$('t-need').onclick = () => { tab = 'need'; drawList(); };
+$('t-all').onclick = () => { tab = 'all'; drawList(); };
+$('back').onclick = () => { document.body.classList.remove('open'); };
+
+fetch('/').then(r => r.json()).then(d => {
+  $('biz').textContent = d.business || '';
+  const c = d.channels || {};
+  [['Calls', c.sms_voice], ['Texts', c.texting], ['Email', c.email_inbound_poll], ['Website chat', c.chat]].forEach(([label, v]) => {
+    const on = /^on|^starting/.test(v || '');
+    const li = el('li', on ? '' : 'off', label + (on ? '' : ' off'));
+    if (!on) li.title = v || '';
+    $('channels').append(li);
+  });
+}).catch(() => {});
 load();
-setInterval(load, 30000); // light auto-refresh
+setInterval(() => { if (!document.hidden) { load(); refresh(); } }, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { load(); refresh(); } });
 </script>
 </body>
 </html>

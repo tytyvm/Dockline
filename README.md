@@ -157,6 +157,19 @@ That's the whole client onboarding: fill out a knowledge doc, dial one code, liv
 
 ---
 
+## Owner dashboard
+
+`/dashboard` (login: `DASHBOARD_USER` / `DASHBOARD_PASS`) works on a phone or computer.
+
+- **Needs you** lists missed calls, voicemails, website forms, failed replies and anything the
+  assistant handed over. Replying, or **Mark as done**, clears it.
+- **Replying** sends by the customer's own channel and pauses the assistant on that
+  conversation until you hand it back. Texts need `TEXTING_LIVE` and the customer's consent.
+- **Website chat** replies need the current `dockline-widget.js` on the client's website.
+- Conversations only last if the database is on a disk. See Persistence in DEPLOY.md.
+
+---
+
 ## Onboarding a new client
 
 1. Copy `app/knowledge/reel_time_charters.md` and fill it in for the new business —

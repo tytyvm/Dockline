@@ -1,6 +1,7 @@
 """The AI brain: takes a conversation history and produces the next SMS reply."""
 
 import logging
+import re
 
 import anthropic
 
@@ -26,6 +27,16 @@ def _get_client():
         logger.exception("Could not initialize Anthropic client")
         return None
     return _client
+
+
+# The model adds this to a reply that hands the customer to the owner. It is removed
+# before sending and puts the conversation on the dashboard's "Needs you" list.
+_HANDOFF = "[OWNER]"
+_HANDOFF_RULE = f"""
+
+## Telling the owner
+Whenever your reply says the owner or instructor will follow up, call or confirm something, \
+put {_HANDOFF} alone on the last line. The customer never sees it. Otherwise never write it."""
 
 
 def is_configured() -> bool:
@@ -88,7 +99,7 @@ def generate_reply(sender_id: str, channel: str = "sms") -> str | None:
         knowledge=_load_knowledge(),
         voicemail_text=convo["voicemail_text"],
         channel=channel,
-    )
+    ) + _HANDOFF_RULE
 
     try:
         response = client.messages.create(
@@ -98,7 +109,10 @@ def generate_reply(sender_id: str, channel: str = "sms") -> str | None:
             messages=merged,
         )
         text = "".join(block.text for block in response.content if block.type == "text").strip()
-        return text or None
+        reply = re.sub(r"\s*\[OWNER\]", "", text, flags=re.IGNORECASE).strip()
+        if reply != text:
+            database.set_needs_owner(sender_id, "Assistant promised you'd follow up", channel=channel)
+        return reply or None
     except Exception:
         logger.exception("Claude API call failed for %s:%s", channel, sender_id)
         return None
