@@ -78,8 +78,9 @@ owner's own calls.
 > promise a text, and you get each missed call and voicemail by email (at
 > `OWNER_ALERT_EMAIL`, or `SMTP_USER` if that is blank).
 >
-> **Once the campaign shows Verified**, set `TEXTING_LIVE=true` in Render. That turns on
-> the text-back and the text alerts. If a carrier blocks a text, you get an email with the
+> **Once the campaign shows Verified**, set `TEXTING_LIVE=true` in Render. Callers can
+> then press 1 to get a text, and you get text alerts too. The campaign wording is in
+> `CAMPAIGN.md`, and the matching website pages are in `website/`. If a carrier blocks a text, you get an email with the
 > reason.
 
 ## 6. EMAIL

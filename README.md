@@ -18,12 +18,12 @@ Customer calls business → no answer → carrier forwards to your Twilio number
 Twilio hits POST /voice on this server
         │
         ├── Caller hears greeting + can leave voicemail (recording disclosed)
-        ├── Instant text-back goes to the caller
-        └── Owner gets a "missed call" notification text
+        ├── Callers who press 1 get an instant text (once TEXTING_LIVE is on)
+        └── Owner gets a "missed call" email
         │
         ▼ (if voicemail left)
 Twilio transcribes it → POST /voice/transcription
-        └── AI sends a follow-up text tailored to the voicemail
+        └── Owner gets it by email; callers who agreed to texts get an AI follow-up
         │
         ▼
 Customer replies by SMS → POST /sms → Claude answers from the knowledge doc

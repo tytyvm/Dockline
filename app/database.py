@@ -157,6 +157,37 @@ def count_messages_since(sender_id: str, role: str, since_iso: str, channel: str
         ).fetchone()["n"]
 
 
+FORM_NOTE = "[Website form from"
+
+
+def count_forms_today() -> int:
+    with get_db() as db:
+        return db.execute(
+            "SELECT COUNT(*) AS n FROM messages WHERE substr(body, 1, ?) = ? "
+            "AND substr(created_at, 1, 10) = substr(?, 1, 10)",
+            (len(FORM_NOTE), FORM_NOTE, _now()),
+        ).fetchone()["n"]
+
+
+CONSENT_NOTE = "[Agreed to texts"
+
+
+def record_text_consent(phone: str, how: str) -> None:
+    add_message(phone, "system", f"{CONSENT_NOTE} {how}]")
+
+
+def may_text(phone: str) -> bool:
+    """True if this person agreed to texts, or texted us first, and hasn't opted out."""
+    convo = get_or_create_conversation(phone)
+    with get_db() as db:
+        agreed = db.execute(
+            "SELECT 1 FROM messages WHERE conversation_id = ? AND "
+            "(role = 'customer' OR (role = 'system' AND substr(body, 1, ?) = ?)) LIMIT 1",
+            (convo["id"], len(CONSENT_NOTE), CONSENT_NOTE),
+        ).fetchone()
+    return bool(agreed) and not convo["opted_out"]
+
+
 def set_voicemail(sender_id: str, transcript: str, channel: str = "sms") -> None:
     convo = get_or_create_conversation(sender_id, channel=channel)
     with get_db() as db:

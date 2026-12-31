@@ -88,7 +88,10 @@ RING_TIMEOUT_SECONDS = 20
 # recordings shorter than 120 seconds, so stay under that.
 MAX_VOICEMAIL_SECONDS = 110
 
-# Someone who calls again within this many minutes isn't texted a second time.
+# Most website contact forms accepted per day, so a bot can't flood the owner.
+CONTACT_DAILY_LIMIT = 50
+
+# Someone texted within this many minutes isn't sent the missed-call text again.
 MISSED_CALL_QUIET_MINUTES = 30
 
 # Where alerts about calls, voicemails and texts are emailed. Defaults to the business mailbox.
